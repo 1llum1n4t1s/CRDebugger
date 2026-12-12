@@ -120,6 +120,8 @@ public sealed class DebuggerForm : Form
             Dock = DockStyle.Fill,
         };
         Controls.Add(_contentPanel);
+        // サイドバー（Left）を先に、コンテンツ（Fill）を最後にドッキングさせる
+        this.ApplyDockInAddOrder();
 
         // 各タブパネルを生成（ViewModel の対応する子 ViewModel を渡す）
         _systemInfoPanel = new SystemInfoPanel(viewModel.SystemInfo, _colors);

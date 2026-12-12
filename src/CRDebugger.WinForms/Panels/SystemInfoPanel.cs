@@ -48,7 +48,8 @@ public sealed class SystemInfoPanel : Panel
         {
             Dock = DockStyle.Top,
             Height = 48,
-            Padding = new Padding(16, 12, 16, 8),
+            // 右上のピン・閉じるボタンと重ならないよう右側を空ける
+            Padding = new Padding(16, 12, 80, 8),
         };
 
         // パネルタイトル（情報アイコン + System Information）
@@ -97,6 +98,9 @@ public sealed class SystemInfoPanel : Panel
         _listView.Columns.Add("Value", 450);
 
         Controls.Add(_listView);
+
+        // ヘッダー（Top）を先に、一覧（Fill）を最後にドッキングさせる
+        this.ApplyDockInAddOrder();
 
         // ViewModel の Groups コレクション変更を監視して ListView を自動更新
         _viewModel.Groups.CollectionChanged += OnGroupsChanged;

@@ -94,7 +94,8 @@ public sealed class ConsolePanel : Panel
             Text = "Clear",
             FlatStyle = FlatStyle.Flat,
             Size = new Size(70, 28),
-            Location = new Point(headerPanel.Width - 90, 8),
+            // 右上のピン・閉じるボタンと重ならない位置に置く
+            Location = new Point(headerPanel.Width - 160, 8),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Cursor = Cursors.Hand,
             Font = new Font("Segoe UI", 9),
@@ -109,9 +110,9 @@ public sealed class ConsolePanel : Panel
 
         // 各ログレベルのフィルターチェックボックスを生成（初期状態はすべてチェック）
         _chkDebug = CreateFilterCheckBox("DBG", filterY, 16, true);
-        _chkInfo = CreateFilterCheckBox("INF", filterY, 80, true);
-        _chkWarning = CreateFilterCheckBox("WRN", filterY, 144, true);
-        _chkError = CreateFilterCheckBox("ERR", filterY, 208, true);
+        _chkInfo = CreateFilterCheckBox("INF", filterY, 100, true);
+        _chkWarning = CreateFilterCheckBox("WRN", filterY, 184, true);
+        _chkError = CreateFilterCheckBox("ERR", filterY, 268, true);
 
         headerPanel.Controls.Add(_chkDebug);
         headerPanel.Controls.Add(_chkInfo);
@@ -122,7 +123,8 @@ public sealed class ConsolePanel : Panel
         _searchBox = new TextBox
         {
             PlaceholderText = "\uD83D\uDD0D Search logs...",
-            Location = new Point(280, filterY),
+            // ERR チェックボックス（件数が増えて幅が伸びる）と重ならない位置に置く
+            Location = new Point(370, filterY),
             Size = new Size(200, 26),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BorderStyle = BorderStyle.FixedSingle,
@@ -202,8 +204,12 @@ public sealed class ConsolePanel : Panel
             BorderStyle = BorderStyle.None,
         };
         _splitContainer.Panel2.Controls.Add(_stackTraceBox);
+        // ラベル（Top）を先に、テキストボックス（Fill）を最後にドッキングさせる
+        _splitContainer.Panel2.ApplyDockInAddOrder();
 
         Controls.Add(_splitContainer);
+        // ヘッダー（Top）を先に、スプリット（Fill）を最後にドッキングさせる
+        this.ApplyDockInAddOrder();
 
         // ViewModel の表示エントリ変更を監視してリストを再描画。
         // DisplayEntries はフィルタ変更時にインスタンスごと差し替えられるため、

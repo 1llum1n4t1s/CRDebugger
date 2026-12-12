@@ -47,7 +47,8 @@ public sealed class OptionsPanel : Panel
         {
             Dock = DockStyle.Top,
             Height = 48,
-            Padding = new Padding(16, 12, 16, 8),
+            // 右上のピン・閉じるボタンと重ならないよう右側を空ける
+            Padding = new Padding(16, 12, 80, 8),
         };
 
         // パネルタイトル（歯車アイコン + Options）
@@ -86,10 +87,14 @@ public sealed class OptionsPanel : Panel
         };
         Controls.Add(_scrollPanel);
 
+        // ヘッダー（Top）を先に、スクロール領域（Fill）を最後にドッキングさせる
+        this.ApplyDockInAddOrder();
+
         // ViewModelのカテゴリコレクション変更を監視してコントロールを再構築。
         // FilteredCategories は Refresh / 検索でインスタンスごと差し替えられるため、
         // PropertyChanged も併せて購読して購読先を張り替える。
-        RebindCategories();
+        // 構築は ApplyTheme 内の再構築で1回だけ行う（購読だけ先に張る）
+        SubscribeCategories();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         ApplyTheme(colors);
     }
@@ -160,15 +165,23 @@ public sealed class OptionsPanel : Panel
     /// </summary>
     private void RebindCategories()
     {
+        SubscribeCategories();
+
+        // 差し替え後の内容でコントロールを作り直す
+        RebuildControls();
+    }
+
+    /// <summary>
+    /// <see cref="OptionsViewModel.FilteredCategories"/> の購読を最新インスタンスへ張り替える（再構築は行わない）。
+    /// </summary>
+    private void SubscribeCategories()
+    {
         // 旧インスタンスの購読を解除（購読漏れ・二重購読の両方を防ぐ）
         if (_subscribedCategories != null)
             _subscribedCategories.CollectionChanged -= OnCategoriesChanged;
 
         _subscribedCategories = _viewModel.FilteredCategories;
         _subscribedCategories.CollectionChanged += OnCategoriesChanged;
-
-        // 差し替え後の内容でコントロールを作り直す
-        RebuildControls();
     }
 
     /// <summary>
@@ -182,10 +195,12 @@ public sealed class OptionsPanel : Panel
         _scrollPanel.SuspendLayout();
         try
         {
-            // 既存コントロールを破棄してクリア（GC対象にするため Dispose を呼ぶ）
-            foreach (Control c in _scrollPanel.Controls)
-                c.Dispose();
+            // 既存コントロールを破棄してクリア。列挙中に子を Dispose すると親のコレクションが
+            // 変わるため、先に一覧を控えて Clear してから全件を Dispose する。
+            var oldControls = _scrollPanel.Controls.Cast<Control>().ToArray();
             _scrollPanel.Controls.Clear();
+            foreach (var c in oldControls)
+                c.Dispose();
 
             // カテゴリごとにグループを構築
             // Dock.Top は後から追加したものが上になるため、逆順で追加して正しい表示順を実現

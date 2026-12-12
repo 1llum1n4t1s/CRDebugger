@@ -84,7 +84,8 @@ public sealed class ProfilerPanel : Panel
         {
             Dock = DockStyle.Top,
             Height = 48,
-            Padding = new Padding(16, 12, 16, 8),
+            // 右上のピン・閉じるボタンと重ならないよう右側を空ける
+            Padding = new Padding(16, 12, 80, 8),
         };
 
         // パネルタイトル（三本線アイコン + Profiler）
@@ -130,10 +131,9 @@ public sealed class ProfilerPanel : Panel
         // 右列: 残りすべての幅を使う値列
         metricsPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        // 各行の高さを24pxで統一
-        var rowHeight = new RowStyle(SizeType.Absolute, 24);
+        // 各行の高さを24pxで統一（RowStyle は1つのコレクションに1回しか追加できないため行ごとに生成する）
         for (var i = 0; i < 8; i++)
-            metricsPanel.RowStyles.Add(rowHeight);
+            metricsPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
 
         // FPS メトリクス行
         AddMetricRow(metricsPanel, 0, "FPS:", out _fpsLabel);
@@ -262,6 +262,9 @@ public sealed class ProfilerPanel : Panel
         // Paint イベントでカスタムグラフを描画
         _graphPanel.Paint += PaintMemoryGraph;
         Controls.Add(_graphPanel);
+
+        // 追加した順（上から下）にドッキングさせる
+        this.ApplyDockInAddOrder();
 
         // ViewModelのプロパティ変更とメモリ履歴変更を監視
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -510,18 +513,65 @@ public sealed class ProfilerPanel : Panel
 
         if (!hasHotspots) return;
 
-        _hotspotsListView.BeginUpdate();
-        _hotspotsListView.Items.Clear();
+        var rows = new List<string[]>(_viewModel.CpuHotspots.Count);
         foreach (var item in _viewModel.CpuHotspots)
         {
-            var lvi = new ListViewItem(item.OperationName);
-            lvi.SubItems.Add(item.Category);
-            lvi.SubItems.Add(item.InvocationCount.ToString());
-            lvi.SubItems.Add(item.TotalCpuTime);
-            lvi.SubItems.Add($"{item.CpuPercent:F1}%");
-            _hotspotsListView.Items.Add(lvi);
+            rows.Add(
+            [
+                item.OperationName,
+                item.Category,
+                item.InvocationCount.ToString(),
+                item.TotalCpuTime,
+                $"{item.CpuPercent:F1}%",
+            ]);
         }
-        _hotspotsListView.EndUpdate();
+        SyncRows(_hotspotsListView, rows);
+    }
+
+    /// <summary>
+    /// ListView の表示行を指定した内容に合わせる。
+    /// 内容が現在の表示と同じなら何もしない（プロパティ変更通知のたびに全行を作り直すと、
+    /// ちらつきと選択状態の消失が起きるため）。
+    /// </summary>
+    /// <param name="listView">更新対象の <see cref="ListView"/>。</param>
+    /// <param name="rows">表示する行。各要素が1行分の列テキスト。</param>
+    private static void SyncRows(ListView listView, List<string[]> rows)
+    {
+        var items = listView.Items;
+        if (items.Count == rows.Count)
+        {
+            var same = true;
+            for (var i = 0; i < rows.Count && same; i++)
+            {
+                var subItems = items[i].SubItems;
+                if (subItems.Count != rows[i].Length)
+                {
+                    same = false;
+                    break;
+                }
+                for (var j = 0; j < rows[i].Length; j++)
+                {
+                    if (subItems[j].Text != rows[i][j])
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same) return;
+        }
+
+        listView.BeginUpdate();
+        try
+        {
+            items.Clear();
+            foreach (var row in rows)
+                items.Add(new ListViewItem(row));
+        }
+        finally
+        {
+            listView.EndUpdate();
+        }
     }
 
     /// <summary>
@@ -535,19 +585,20 @@ public sealed class ProfilerPanel : Panel
 
         if (!hasMemoryHotspots) return;
 
-        _memoryHotspotsListView.BeginUpdate();
-        _memoryHotspotsListView.Items.Clear();
+        var rows = new List<string[]>(_viewModel.MemoryHotspots.Count);
         foreach (var item in _viewModel.MemoryHotspots)
         {
-            var lvi = new ListViewItem(item.OperationName);
-            lvi.SubItems.Add(item.Category);
-            lvi.SubItems.Add(item.InvocationCount.ToString());
-            lvi.SubItems.Add(item.TotalMemoryDelta);
-            lvi.SubItems.Add(item.MaxMemoryDelta);
-            lvi.SubItems.Add($"{item.MemoryPercent:F1}%");
-            _memoryHotspotsListView.Items.Add(lvi);
+            rows.Add(
+            [
+                item.OperationName,
+                item.Category,
+                item.InvocationCount.ToString(),
+                item.TotalMemoryDelta,
+                item.MaxMemoryDelta,
+                $"{item.MemoryPercent:F1}%",
+            ]);
         }
-        _memoryHotspotsListView.EndUpdate();
+        SyncRows(_memoryHotspotsListView, rows);
     }
 
     /// <summary>

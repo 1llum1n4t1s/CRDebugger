@@ -166,8 +166,12 @@ public sealed class BugReporterPanel : Panel
         // テキスト変更時に ViewModel の UserMessage を更新
         _messageBox.TextChanged += (_, _) => _viewModel.UserMessage = _messageBox.Text;
         formPanel.Controls.Add(_messageBox);
+        // 追加した順（ラベル → 入力欄 → 送信ボタン → ステータス）にドッキングさせる
+        formPanel.ApplyDockInAddOrder();
 
         Controls.Add(formPanel);
+        // ヘッダー（Top）を先に、フォーム（Fill）を最後にドッキングさせる
+        this.ApplyDockInAddOrder();
 
         // ViewModelイベントの購読（ステータス・送信状態・入力値の変化を監視）
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
