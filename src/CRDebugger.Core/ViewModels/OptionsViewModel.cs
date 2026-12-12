@@ -220,6 +220,8 @@ public sealed class OptionCategoryViewModel : ViewModelBase
     /// <summary>展開/折りたたみをトグルするコマンド</summary>
     public ICommand ToggleExpandCommand { get; }
 
+    /// <summary>カテゴリ記述子から ViewModel を生成し、全項目を表示対象にする。</summary>
+    /// <param name="category">表示するカテゴリの記述子</param>
     public OptionCategoryViewModel(OptionCategory category)
     {
         Name = category.Name;
@@ -288,12 +290,25 @@ public class OptionItemViewModel : ViewModelBase
 {
     private readonly OptionDescriptor _descriptor;
 
+    /// <summary>UI に表示するラベル名</summary>
     public string DisplayName => _descriptor.DisplayName;
+
+    /// <summary>UI コントロールの種類</summary>
     public OptionKind Kind => _descriptor.Kind;
+
+    /// <summary>読み取り専用（セッターなし）かどうか</summary>
     public bool IsReadOnly => _descriptor.IsReadOnly;
+
+    /// <summary>スライダー範囲の最小値（範囲制約が無ければ <c>null</c>）</summary>
     public double? Min => _descriptor.Range?.Min;
+
+    /// <summary>スライダー範囲の最大値（範囲制約が無ければ <c>null</c>）</summary>
     public double? Max => _descriptor.Range?.Max;
+
+    /// <summary>スライダーのステップ値（範囲制約が無ければ <c>null</c>）</summary>
     public double? Step => _descriptor.Range?.Step;
+
+    /// <summary>enum 型の選択肢名（enum 以外は <c>null</c>）</summary>
     public string[]? EnumNames => _descriptor.EnumNames;
 
     /// <summary>説明テキスト（null なら UI 非表示。NotNullOrEmptyConverter で判定する）</summary>
@@ -329,6 +344,8 @@ public class OptionItemViewModel : ViewModelBase
         }
     }
 
+    /// <summary>オプション記述子をラップする ViewModel を生成する。</summary>
+    /// <param name="descriptor">ラップするオプション記述子</param>
     public OptionItemViewModel(OptionDescriptor descriptor)
     {
         _descriptor = descriptor;
@@ -361,6 +378,7 @@ public sealed class ActionItemViewModel : ViewModelBase
     private readonly ActionDescriptor _action;
     private ActionStatus _status = ActionStatus.Idle;
 
+    /// <summary>ボタンに表示するラベル</summary>
     public string Label => _action.Label;
 
     /// <summary>説明テキスト（null なら UI 非表示。NotNullOrEmptyConverter で判定する）</summary>
@@ -383,8 +401,11 @@ public sealed class ActionItemViewModel : ViewModelBase
     /// <summary>実行中かどうか（ボタン無効化とスピナー表示に使用）</summary>
     public bool IsRunning => Status == ActionStatus.Running;
 
+    /// <summary>アクションを実行するコマンド（実行中の再入は無視される）</summary>
     public ICommand ExecuteCommand { get; }
 
+    /// <summary>アクション記述子をラップする ViewModel を生成する。</summary>
+    /// <param name="action">ラップするアクション記述子</param>
     public ActionItemViewModel(ActionDescriptor action)
     {
         _action = action;

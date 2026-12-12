@@ -75,7 +75,7 @@ public sealed class CRDebuggerOptions
     /// <summary>
     /// Options タブに公開するプロパティ判定モード。
     /// false（デフォルト・SRDebugger 互換）: 全 public プロパティを対象とする opt-out モード。
-    /// true: <see cref="CROptionAttribute"/> 付きのプロパティのみを対象とする opt-in モード。
+    /// true: <see cref="Options.Attributes.CROptionAttribute"/> 付きのプロパティのみを対象とする opt-in モード。
     /// </summary>
     public bool RequireOptInAttribute { get; set; } = false;
 
