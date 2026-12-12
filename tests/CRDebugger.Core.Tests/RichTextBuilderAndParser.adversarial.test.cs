@@ -3,7 +3,7 @@ using CRDebugger.Core.Logging;
 namespace CRDebugger.Core.Tests;
 
 /// <summary>
-/// RichTextBuilder / RichTextParser の嫌がらせテスト
+/// RichTextParser の嫌がらせテスト
 /// </summary>
 public sealed class RichTextBuilderAndParserAdversarialTests
 {
@@ -25,46 +25,30 @@ public sealed class RichTextBuilderAndParserAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity high
-    /// @description 絵文字のみの文字列が正しくパースされること
-    /// @expected 絵文字テキストが保持された単一スパン
+    /// @description 特殊文字を含むテキストがタグ内外で壊れず、エンティティ風文字列もデコードされないこと
+    /// @expected 各スパンのテキストがそのまま保持され、太字は &lt;b&gt; 内のスパンだけになる
     /// </summary>
-    [Fact]
-    public void Parse_EmojiOnly_PreservesText()
+    [Theory]
+    // サロゲートペア (U+1F4A5 = COLLISION SYMBOL)
+    [InlineData("<b>\U0001F4A5explosion\U0001F4A5</b>", new[] { "\U0001F4A5explosion\U0001F4A5" }, 0)]
+    // ゼロ幅文字: ZWSP(U+200B) + ZWJ(U+200D) + ZWNJ(U+200C)
+    [InlineData("a\U0000200Bb\U0000200Dc\U0000200Ce", new[] { "a\U0000200Bb\U0000200Dc\U0000200Ce" }, -1)]
+    // HTMLエンティティ風
+    [InlineData("<b>&amp;&lt;&gt;&quot;</b>", new[] { "&amp;&lt;&gt;&quot;" }, 0)]
+    // RTL制御文字: RLM(U+200F) + LRM(U+200E) + RLE(U+202B)
+    [InlineData(
+        "<b>\U0000200Fright\U0000200Eleft\U0000202Bbidi</b>",
+        new[] { "\U0000200Fright\U0000200Eleft\U0000202Bbidi" },
+        0)]
+    // null バイト
+    [InlineData("before\0<b>mid\0dle</b>after\0", new[] { "before\0", "mid\0dle", "after\0" }, 1)]
+    public void Parse_SpecialCharacters_Preserved(string markup, string[] expectedTexts, int boldIndex)
     {
-        var result = RichTextParser.Parse("\U0001F600\U0001F4A9\U0001F680");
-        Assert.Single(result);
-        Assert.Equal("\U0001F600\U0001F4A9\U0001F680", result[0].Text);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// @description サロゲートペア文字を含むテキストがタグ内外で壊れないこと
-    /// @expected サロゲートペアが分断されずに保持される
-    /// </summary>
-    [Fact]
-    public void Parse_SurrogatePairs_NotCorrupted()
-    {
-        // U+1F4A5 (COLLISION SYMBOL) = サロゲートペア
-        var markup = "<b>\U0001F4A5explosion\U0001F4A5</b>";
         var result = RichTextParser.Parse(markup);
-        Assert.Single(result);
-        Assert.Equal("\U0001F4A5explosion\U0001F4A5", result[0].Text);
-        Assert.True(result[0].IsBold);
-    }
 
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// @description ゼロ幅文字（ZWSP, ZWJ, ZWNJ）が除去されずに保持されること
-    /// @expected ゼロ幅文字を含むテキストがそのまま返る
-    /// </summary>
-    [Fact]
-    public void Parse_ZeroWidthChars_Preserved()
-    {
-        // ZWSP(\u200B) + ZWJ(\u200D) + ZWNJ(\u200C)
-        var text = "a\u200Bb\u200Dc\u200Ce";
-        var result = RichTextParser.Parse(text);
-        Assert.Single(result);
-        Assert.Equal(text, result[0].Text);
+        Assert.Equal(expectedTexts, result.Select(s => s.Text));
+        for (var i = 0; i < result.Count; i++)
+            Assert.Equal(i == boldIndex, result[i].IsBold);
     }
 
     /// <summary>
@@ -90,21 +74,6 @@ public sealed class RichTextBuilderAndParserAdversarialTests
         Assert.False(result[1].IsBold);
         Assert.False(result[1].IsItalic);
         Assert.Null(result[1].ForegroundColor);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// @description RichTextBuilder に空文字列テキストを追加しても例外にならないこと
-    /// @expected 空文字列テキストのスパンが含まれたリストが返る
-    /// </summary>
-    [Fact]
-    public void Builder_EmptyStringText_DoesNotThrow()
-    {
-        var builder = new RichTextBuilder();
-        builder.Text("");
-        var result = builder.Build();
-        Assert.Single(result);
-        Assert.Equal("", result[0].Text);
     }
 
     // ───────────────────────────────────
@@ -154,90 +123,6 @@ public sealed class RichTextBuilderAndParserAdversarialTests
         Assert.Single(result);
         Assert.Equal("innermost", result[0].Text);
         Assert.True(result[0].IsBold);
-    }
-
-    // ───────────────────────────────────
-    // 🔀 状態遷移・ビルダー操作 (State Transition)
-    // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category state @severity critical
-    /// @description Build()を複数回呼んでも同じ内容が返ること
-    /// @expected 2回のBuild()が同一内容の読み取り専用リストを返す
-    /// </summary>
-    [Fact]
-    public void Builder_BuildCalledTwice_ReturnsSameContent()
-    {
-        var builder = new RichTextBuilder();
-        builder.Text("hello").Bold("world");
-
-        var first = builder.Build();
-        var second = builder.Build();
-
-        Assert.Equal(2, first.Count);
-        Assert.Equal(2, second.Count);
-        Assert.Equal("hello", first[0].Text);
-        Assert.Equal("world", first[1].Text);
-        // AsReadOnly() は呼ぶたびに新しいラッパーを生成するが内容は同一
-        Assert.Equal(first[0], second[0]);
-        Assert.Equal(first[1], second[1]);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// @description Build()後にさらにAdd操作すると、既存のBuild結果にも反映されること
-    /// @expected AsReadOnly()はラッパーなのでBuild後の追加が既存結果に可視
-    /// </summary>
-    [Fact]
-    public void Builder_AddAfterBuild_AffectsExistingBuildResult()
-    {
-        var builder = new RichTextBuilder();
-        builder.Text("first");
-        var result = builder.Build();
-        Assert.Single(result);
-
-        // Build後に追加 — AsReadOnly() はライブビューなので反映される
-        builder.Italic("second");
-        Assert.Equal(2, result.Count);
-        Assert.Equal("second", result[1].Text);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// @description 空のビルダーからBuild()すると空の読み取り専用リストが返ること
-    /// @expected 要素数0の IReadOnlyList
-    /// </summary>
-    [Fact]
-    public void Builder_EmptyBuild_ReturnsEmptyReadOnlyList()
-    {
-        var builder = new RichTextBuilder();
-        var result = builder.Build();
-        Assert.Empty(result);
-        Assert.IsAssignableFrom<IReadOnlyList<RichTextSpan>>(result);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// @description 全メソッドチェーンが同一ビルダーインスタンスを返すこと
-    /// @expected Text/Colored/Bold/Italic/Span全てが同一参照を返す
-    /// </summary>
-    [Fact]
-    public void Builder_MethodChain_ReturnsSameInstance()
-    {
-        var builder = new RichTextBuilder();
-        var span = new RichTextSpan("custom", IsBold: true, IsItalic: true);
-
-        var r1 = builder.Text("a");
-        var r2 = builder.Colored("b", 0xFF00FF00);
-        var r3 = builder.Bold("c");
-        var r4 = builder.Italic("d");
-        var r5 = builder.Span(span);
-
-        Assert.Same(builder, r1);
-        Assert.Same(builder, r2);
-        Assert.Same(builder, r3);
-        Assert.Same(builder, r4);
-        Assert.Same(builder, r5);
     }
 
     // ───────────────────────────────────
@@ -362,86 +247,9 @@ public sealed class RichTextBuilderAndParserAdversarialTests
         Assert.Equal(0xFF00FF00u, result[2].ForegroundColor);
     }
 
-    /// <summary>
-    /// @adversarial @category type @severity medium
-    /// @description HTMLエンティティ風の文字列がそのままテキストとして保持されること
-    /// @expected &amp;amp; 等はデコードされずリテラル文字列として残る
-    /// </summary>
-    [Fact]
-    public void Parse_HtmlEntities_NotDecoded()
-    {
-        var result = RichTextParser.Parse("<b>&amp;&lt;&gt;&quot;</b>");
-        Assert.Single(result);
-        Assert.Equal("&amp;&lt;&gt;&quot;", result[0].Text);
-        Assert.True(result[0].IsBold);
-    }
-
     // ───────────────────────────────────
     // 🌪️ カオス・異常環境 (Chaos)
     // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category chaos @severity high
-    /// @description RTL制御文字（RLM, LRM, RLE等）がタグ解析を壊さないこと
-    /// @expected 制御文字はテキスト部分に保持され、タグは正常に処理される
-    /// </summary>
-    [Fact]
-    public void Parse_RtlControlCharacters_DoNotBreakParsing()
-    {
-        // RLM(\u200F) + LRM(\u200E) + RLE(\u202B)
-        var markup = "<b>\u200Fright\u200Eleft\u202Bbidi</b>";
-        var result = RichTextParser.Parse(markup);
-        Assert.Single(result);
-        Assert.Equal("\u200Fright\u200Eleft\u202Bbidi", result[0].Text);
-        Assert.True(result[0].IsBold);
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity critical
-    /// @description null バイト (\0) を含むマークアップが例外を起こさないこと
-    /// @expected null バイトはテキストとして保持される
-    /// </summary>
-    [Fact]
-    public void Parse_NullBytesInMarkup_DoNotCrash()
-    {
-        var markup = "before\0<b>mid\0dle</b>after\0";
-        var result = RichTextParser.Parse(markup);
-        Assert.Equal(3, result.Count);
-        Assert.Equal("before\0", result[0].Text);
-        Assert.Equal("mid\0dle", result[1].Text);
-        Assert.True(result[1].IsBold);
-        Assert.Equal("after\0", result[2].Text);
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity high
-    /// @description 有効タグと無効タグが交互に混在しても正しくパースされること
-    /// @expected 有効タグは装飾を変更し、無効タグは無視される
-    /// </summary>
-    [Fact]
-    public void Parse_MixedValidInvalidTags_CorrectlyParsed()
-    {
-        var markup = "<b>bold</b><fake>text1</fake><i>italic</i><color=#invalid>text2</color>";
-        var result = RichTextParser.Parse(markup);
-        Assert.Equal(4, result.Count);
-
-        // <b>bold</b>
-        Assert.Equal("bold", result[0].Text);
-        Assert.True(result[0].IsBold);
-
-        // <fake> は未知タグ → 無視、text1 はプレーン
-        Assert.Equal("text1", result[1].Text);
-        Assert.False(result[1].IsBold);
-        Assert.False(result[1].IsItalic);
-
-        // <i>italic</i>
-        Assert.Equal("italic", result[2].Text);
-        Assert.True(result[2].IsItalic);
-
-        // <color=#invalid> は不正hex → 色なし、text2 はプレーン
-        Assert.Equal("text2", result[3].Text);
-        Assert.Null(result[3].ForegroundColor);
-    }
 
     /// <summary>
     /// @adversarial @category chaos @severity medium

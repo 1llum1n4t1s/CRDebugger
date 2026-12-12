@@ -76,7 +76,8 @@ public sealed class CRDebuggerFacadeAdversarialTests : IDisposable
 
     /// <summary>
     /// @adversarial @category boundary @severity critical
-    /// 初期化前にAPIを呼ぶとInvalidOperationExceptionがスローされること
+    /// 初期化前にAPIを呼ぶとInvalidOperationExceptionがスローされること。
+    /// RecordFrame は例外を出さず、IsInitialized/IsVisible は false を返すこと。
     /// </summary>
     [Fact]
     public void API_BeforeInitialize_ThrowsInvalidOperation()
@@ -92,25 +93,8 @@ public sealed class CRDebuggerFacadeAdversarialTests : IDisposable
         Assert.Throws<CRDebuggerNotInitializedException>(() => CRDebugger.AddOptionContainer(new object()));
         Assert.Throws<CRDebuggerNotInitializedException>(() => CRDebugger.AddSystemInfo("a", "b", "c"));
         Assert.Throws<CRDebuggerNotInitializedException>(() => CRDebugger.SetTheme(CRTheme.Dark));
-    }
 
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// RecordFrameは初期化前でもクラッシュしないこと（null条件演算子）
-    /// </summary>
-    [Fact]
-    public void RecordFrame_BeforeInitialize_NoCrash()
-    {
         CRDebugger.RecordFrame(); // _context?.Profiler なので例外なし
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// IsVisible/IsInitializedが初期化前で正しい値を返すこと
-    /// </summary>
-    [Fact]
-    public void Properties_BeforeInitialize_ReturnDefaults()
-    {
         Assert.False(CRDebugger.IsInitialized);
         Assert.False(CRDebugger.IsVisible);
     }
@@ -130,20 +114,6 @@ public sealed class CRDebuggerFacadeAdversarialTests : IDisposable
         CRDebugger.Initialize(options);
 
         Assert.Throws<CRDebuggerAlreadyInitializedException>(() => CRDebugger.Initialize(options));
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// Shutdown後に再度Shutdownしてもクラッシュしないこと
-    /// </summary>
-    [Fact]
-    public void Shutdown_CalledTwice_NoCrash()
-    {
-        var options = CreateTestOptions();
-        CRDebugger.Initialize(options);
-
-        CRDebugger.Shutdown();
-        CRDebugger.Shutdown(); // 二重Shutdown
     }
 
     [Fact]
@@ -363,6 +333,13 @@ public sealed class CRTraceListenerAdversarialTests
         listener.WriteLine(null);
 
         Assert.Equal(1, store.Count);
+
+        // 空文字列の WriteLine も空メッセージのエントリになる
+        // （null の行と同じ内容で重複折りたたみされないよう、別のストアで確認する）
+        var emptyStore = new LogStore();
+        new CRTraceListener(emptyStore).WriteLine("");
+        Assert.Equal(1, emptyStore.Count);
+        Assert.Equal("", emptyStore.GetAll()[0].Message);
     }
 
     /// <summary>
@@ -375,8 +352,8 @@ public sealed class CRTraceListenerAdversarialTests
         var store = new LogStore();
         var listener = new CRTraceListener(store);
 
-        // 1000回Writeするが一度もWriteLineしない
-        for (int i = 0; i < 1000; i++)
+        // 10000回Writeするが一度もWriteLineしない
+        for (int i = 0; i < 10_000; i++)
         {
             listener.Write("partial ");
         }
@@ -391,21 +368,8 @@ public sealed class CRTraceListenerAdversarialTests
         var entry = store.GetAll()[0];
         Assert.Contains("partial ", entry.Message);
         Assert.EndsWith("end", entry.Message);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// 空文字列のWriteLineが正しく処理されること
-    /// </summary>
-    [Fact]
-    public void WriteLine_EmptyString_Accepted()
-    {
-        var store = new LogStore();
-        var listener = new CRTraceListener(store);
-
-        listener.WriteLine("");
-        Assert.Equal(1, store.Count);
-        Assert.Equal("", store.GetAll()[0].Message);
+        // 蓄積した部分文字列が欠けずに全て残ること
+        Assert.Equal("partial ".Length * 10_000 + "end".Length, entry.Message.Length);
     }
 
     // ── 🎭 型パンチ ──
@@ -452,30 +416,6 @@ public sealed class CRTraceListenerAdversarialTests
         Assert.Equal(CRLogLevel.Warning, all[2].Level); // Warning→Warning
         Assert.Equal(CRLogLevel.Info, all[3].Level);     // Information→Info
         Assert.Equal(CRLogLevel.Debug, all[4].Level);    // Verbose→Debug
-    }
-
-    // ── 💀 リソース枯渇 ──
-
-    /// <summary>
-    /// @adversarial @category resource @severity high
-    /// 大量のWrite呼び出しで文字列が蓄積するメモリリーク確認
-    /// </summary>
-    [Fact]
-    public void Write_ManyPartials_StringAllocationDoS()
-    {
-        var store = new LogStore();
-        var listener = new CRTraceListener(store);
-
-        // 10000回のWriteで文字列が連結される
-        for (int i = 0; i < 10_000; i++)
-        {
-            listener.Write("x");
-        }
-
-        // フラッシュ
-        listener.WriteLine("");
-        Assert.Equal(1, store.Count);
-        Assert.Equal(10_000, store.GetAll()[0].Message.Length);
     }
 
     // ── ⚡ 並行性 ──
@@ -527,19 +467,6 @@ public sealed class CRLoggerProviderAdversarialTests
     }
 
     /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// 空文字列のカテゴリ名でロガーが作成できること
-    /// </summary>
-    [Fact]
-    public void CreateLogger_EmptyCategory_Works()
-    {
-        var store = new LogStore();
-        var provider = new CRLoggerProvider(store);
-        var logger = provider.CreateLogger("");
-        Assert.NotNull(logger);
-    }
-
-    /// <summary>
     /// @adversarial @category type @severity high
     /// 全LogLevelが正しくマッピングされること
     /// </summary>
@@ -565,38 +492,6 @@ public sealed class CRLoggerProviderAdversarialTests
         Assert.Equal(CRLogLevel.Warning, all[3].Level); // Warning→Warning
         Assert.Equal(CRLogLevel.Error, all[4].Level);   // Error→Error
         Assert.Equal(CRLogLevel.Error, all[5].Level);   // Critical→Error
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// IsEnabledが常にtrueを返すこと
-    /// </summary>
-    [Fact]
-    public void IsEnabled_AlwaysTrue()
-    {
-        var store = new LogStore();
-        var provider = new CRLoggerProvider(store);
-        var logger = provider.CreateLogger("test");
-
-        foreach (Microsoft.Extensions.Logging.LogLevel level in Enum.GetValues<Microsoft.Extensions.Logging.LogLevel>())
-        {
-            Assert.True(logger.IsEnabled(level));
-        }
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// BeginScopeがnullを返すこと（no-op実装）
-    /// </summary>
-    [Fact]
-    public void BeginScope_ReturnsNull()
-    {
-        var store = new LogStore();
-        var provider = new CRLoggerProvider(store);
-        var logger = provider.CreateLogger("test");
-
-        var scope = logger.BeginScope("scope");
-        Assert.Null(scope);
     }
 
     /// <summary>

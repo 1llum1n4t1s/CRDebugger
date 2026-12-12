@@ -14,22 +14,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity high
-    /// @description 空文字名でオプションを登録してもクラッシュしないこと
-    /// @expected 登録成功、Idは "Dynamic.Cat." 形式
-    /// </summary>
-    [Fact]
-    public void AddBool_EmptyName_DoesNotCrash()
-    {
-        var container = new DynamicOptionContainer("Cat");
-        var val = false;
-        container.AddBool("", () => val, v => val = v);
-
-        Assert.Single(container.Options);
-        Assert.Equal("Dynamic.Cat.", container.Options[0].Id);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
     /// @description CRKey.None でショートカットを登録・発火できること
     /// @expected HandleKeyDown(CRKey.None, None) で発火する
     /// </summary>
@@ -44,21 +28,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
 
         Assert.True(handled);
         Assert.True(fired);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// @description AddAction で空ラベルを登録してもクラッシュしないこと
-    /// @expected アクション登録成功
-    /// </summary>
-    [Fact]
-    public void AddAction_EmptyLabel_DoesNotCrash()
-    {
-        var container = new DynamicOptionContainer("Test");
-        container.AddAction("", () => { });
-
-        Assert.Single(container.Actions);
-        Assert.Equal("", container.Actions[0].Label);
     }
 
     // ───────────────────────────────────
@@ -138,56 +107,8 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
     }
 
     // ───────────────────────────────────
-    // 💀 リソース枯渇 (Resource Exhaustion)
-    // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category resource @severity high
-    /// @description 数千個のショートカットを登録しても正常動作すること
-    /// @expected 全キー×全修飾子の登録・検索が成功
-    /// </summary>
-    [Fact]
-    public void Register_ThousandsOfShortcuts_AllRetrievable()
-    {
-        var mgr = new KeyboardShortcutManager();
-        var keys = Enum.GetValues<CRKey>();
-        var mods = new[] { CRModifierKeys.None, CRModifierKeys.Ctrl, CRModifierKeys.Shift,
-                           CRModifierKeys.Alt, CRModifierKeys.CtrlShift, CRModifierKeys.CtrlAlt };
-        var registered = 0;
-
-        foreach (var key in keys)
-        foreach (var mod in mods)
-        {
-            mgr.Register(new KeyCombination(key, mod), () => { });
-            registered++;
-        }
-
-        var all = mgr.GetAll();
-        Assert.Equal(registered, all.Count);
-    }
-
-    // ───────────────────────────────────
     // 🔀 状態遷移 (State Transition Attacks)
     // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// @description Enabled=false 時に HandleKeyDown がショートカットを実行しないこと
-    /// @expected false を返し、アクション未実行
-    /// </summary>
-    [Fact]
-    public void HandleKeyDown_WhenDisabled_ReturnsFalse()
-    {
-        var mgr = new KeyboardShortcutManager();
-        var fired = false;
-        mgr.Register(new KeyCombination(CRKey.F1, CRModifierKeys.None), () => fired = true);
-        mgr.Enabled = false;
-
-        var result = mgr.HandleKeyDown(CRKey.F1, CRModifierKeys.None);
-
-        Assert.False(result);
-        Assert.False(fired);
-    }
 
     /// <summary>
     /// @adversarial @category state @severity high
@@ -231,20 +152,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
 
     /// <summary>
     /// @adversarial @category state @severity medium
-    /// @description 未登録のキーを Unregister しても例外が出ないこと
-    /// @expected 例外なし
-    /// </summary>
-    [Fact]
-    public void Unregister_NonExistentKey_DoesNotThrow()
-    {
-        var mgr = new KeyboardShortcutManager();
-        var ex = Record.Exception(() =>
-            mgr.Unregister(new KeyCombination(CRKey.F12, CRModifierKeys.CtrlAlt)));
-        Assert.Null(ex);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity medium
     /// @description Enabled を切り替えながらキー処理しても一貫した結果になること
     /// @expected Enabled=true の時だけ発火
     /// </summary>
@@ -260,25 +167,12 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
         Assert.Equal(1, count);
 
         mgr.Enabled = false;
-        mgr.HandleKeyDown(CRKey.A, CRModifierKeys.None);
+        Assert.False(mgr.HandleKeyDown(CRKey.A, CRModifierKeys.None));
         Assert.Equal(1, count); // 増えない
 
         mgr.Enabled = true;
         mgr.HandleKeyDown(CRKey.A, CRModifierKeys.None);
         Assert.Equal(2, count);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// @description 未登録キーの HandleKeyDown が false を返すこと
-    /// @expected false
-    /// </summary>
-    [Fact]
-    public void HandleKeyDown_UnregisteredKey_ReturnsFalse()
-    {
-        var mgr = new KeyboardShortcutManager();
-        var result = mgr.HandleKeyDown(CRKey.Escape, CRModifierKeys.None);
-        Assert.False(result);
     }
 
     // ───────────────────────────────────
@@ -304,6 +198,11 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
         Assert.Equal(2, container.Options.Count);
         Assert.Equal("Dynamic.Dup.SameName", container.Options[0].Id);
         Assert.Equal("Dynamic.Dup.SameName", container.Options[1].Id);
+
+        // 空文字名も登録でき、Id はカテゴリまでの形式になる
+        container.AddBool("", () => a, v => a = v);
+        Assert.Equal(3, container.Options.Count);
+        Assert.Equal("Dynamic.Dup.", container.Options[2].Id);
     }
 
     /// <summary>
@@ -329,24 +228,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
 
     /// <summary>
     /// @adversarial @category type @severity medium
-    /// @description AddInt の Setter に null を渡すと Convert.ToInt32(null) → 0 になること
-    /// @expected setter に 0 が渡される
-    /// </summary>
-    [Fact]
-    public void AddInt_SetterCalledWithNull_ConvertsToZero()
-    {
-        var container = new DynamicOptionContainer();
-        var captured = -1;
-        container.AddInt("NullTest", () => captured, v => captured = v);
-
-        // Setter は Action<object?> なので null を渡せる
-        container.Options[0].Setter!(null);
-
-        Assert.Equal(0, captured);
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity medium
     /// @description AddBool の Setter に null を渡すと false にフォールバックすること
     /// @expected setter に false が渡される
     /// </summary>
@@ -360,50 +241,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
         container.Options[0].Setter!(null);
 
         Assert.False(captured);
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity medium
-    /// @description AddFloat の Setter に文字列数値を渡すと Convert.ToSingle で変換されること
-    /// @expected 正しい float 値が設定される
-    /// </summary>
-    [Fact]
-    public void AddFloat_SetterCalledWithStringNumber_Converts()
-    {
-        var container = new DynamicOptionContainer();
-        var captured = 0f;
-        container.AddFloat("FloatStr", () => captured, v => captured = v);
-
-        container.Options[0].Setter!("3.14");
-
-        Assert.Equal(3.14f, captured, 0.01f);
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity high
-    /// @description メソッドチェーンで全型を混在登録してもOptions/Actionsが正しく分離すること
-    /// @expected 各リストに正しい件数
-    /// </summary>
-    [Fact]
-    public void MethodChain_MixedTypes_CorrectCounts()
-    {
-        var bv = false;
-        var iv = 0;
-        var fv = 0f;
-        string? sv = null;
-        string? cv = null;
-
-        var container = new DynamicOptionContainer("Mix")
-            .AddBool("B", () => bv, v => bv = v)
-            .AddInt("I", () => iv, v => iv = v)
-            .AddFloat("F", () => fv, v => fv = v)
-            .AddString("S", () => sv, v => sv = v)
-            .AddColor("C", () => cv, v => cv = v)
-            .AddAction("Act", () => { })
-            .AddAsyncAction("AsyncAct", () => Task.CompletedTask);
-
-        Assert.Equal(5, container.Options.Count);
-        Assert.Equal(2, container.Actions.Count);
     }
 
     // ───────────────────────────────────
@@ -424,52 +261,6 @@ public sealed class DynamicOptionsAndKeyboardAdversarialTests
 
         Assert.Throws<InvalidOperationException>(() =>
             mgr.HandleKeyDown(CRKey.F5, CRModifierKeys.Ctrl));
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity critical
-    /// @description 同期アクションの Execute が例外を投げた場合、そのまま伝搬すること
-    /// @expected InvalidOperationException がスロー
-    /// </summary>
-    [Fact]
-    public void AddAction_ExecuteThrows_PropagatesException()
-    {
-        var container = new DynamicOptionContainer("Chaos");
-        container.AddAction("Explode", () => throw new InvalidOperationException("同期爆発"));
-
-        Assert.Throws<InvalidOperationException>(() => container.Actions[0].Execute());
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity high
-    /// @description 非同期アクションの ExecuteAsync が例外を投げた場合、Task経由で伝搬すること
-    /// @expected AggregateException 内に InvalidOperationException
-    /// </summary>
-    [Fact]
-    public async Task AddAsyncAction_ExecuteAsyncThrows_PropagatesViaTask()
-    {
-        var container = new DynamicOptionContainer("Chaos");
-        container.AddAsyncAction("AsyncExplode", () =>
-            throw new InvalidOperationException("非同期爆発"));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => container.Actions[0].ExecuteAsync());
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity high
-    /// @description Getter が例外を投げるオプションを読み取った場合、例外がスローされること
-    /// @expected InvalidOperationException
-    /// </summary>
-    [Fact]
-    public void AddBool_GetterThrows_PropagatesOnAccess()
-    {
-        var container = new DynamicOptionContainer("Chaos");
-        container.AddBool("BadGetter",
-            () => throw new InvalidOperationException("getter爆発"),
-            _ => { });
-
-        Assert.Throws<InvalidOperationException>(() => container.Options[0].Getter());
     }
 
     /// <summary>

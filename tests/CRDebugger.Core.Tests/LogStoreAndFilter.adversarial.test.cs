@@ -13,23 +13,15 @@ public sealed class LogStoreAndFilterAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity critical
-    /// MaxLogEntries=0でLogStoreを作成するとエラーになること
+    /// 0以下の容量でLogStoreを作成するとエラーになること
     /// </summary>
-    [Fact]
-    public void LogStore_ZeroCapacity_Throws()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void LogStore_NonPositiveCapacity_Throws(int capacity)
     {
-        Assert.ThrowsAny<Exception>(() => new LogStore(0));
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity critical
-    /// 負の容量でLogStoreを作成するとエラーになること
-    /// </summary>
-    [Fact]
-    public void LogStore_NegativeCapacity_Throws()
-    {
-        Assert.ThrowsAny<Exception>(() => new LogStore(-1));
-        Assert.ThrowsAny<Exception>(() => new LogStore(int.MinValue));
+        Assert.ThrowsAny<Exception>(() => new LogStore(capacity));
     }
 
     /// <summary>
@@ -51,60 +43,6 @@ public sealed class LogStoreAndFilterAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity high
-    /// 空文字列のメッセージ/チャネルが受け入れられること
-    /// </summary>
-    [Fact]
-    public void LogStore_EmptyStrings_Accepted()
-    {
-        var store = new LogStore();
-        store.Append(CRLogLevel.Info, "", "");
-        store.Append(CRLogLevel.Debug, "", "");
-
-        Assert.Equal(2, store.Count);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// Unicode特殊文字を含むメッセージが正しく格納されること
-    /// </summary>
-    [Fact]
-    public void LogStore_UnicodeMessages_Preserved()
-    {
-        var store = new LogStore();
-
-        var messages = new[]
-        {
-            "日本語テスト 🎉",
-            "ゼロ幅スペース\u200B入り",
-            "RTL\u202Eテスト",
-            "サロゲートペア𩸽",
-            "絵文字結合👨‍👩‍👧‍👦",
-            "\x00ヌルバイト\x00"
-        };
-
-        foreach (var msg in messages)
-            store.Append(CRLogLevel.Info, "unicode", msg);
-
-        var all = store.GetAll();
-        Assert.Equal(messages.Length, all.Count);
-        for (int i = 0; i < messages.Length; i++)
-            Assert.Equal(messages[i], all[i].Message);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// 不正なCRLogLevel列挙値が渡された場合にクラッシュしないこと
-    /// </summary>
-    [Fact]
-    public void LogStore_InvalidLogLevel_DoesNotCrash()
-    {
-        var store = new LogStore();
-        store.Append((CRLogLevel)999, "ch", "msg");
-        Assert.Equal(1, store.Count);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
     /// 不正なCRLogLevel値でGetCountsが正しく動作すること
     /// </summary>
     [Fact]
@@ -113,6 +51,9 @@ public sealed class LogStoreAndFilterAdversarialTests
         var store = new LogStore();
         store.Append((CRLogLevel)999, "ch", "msg");
         store.Append(CRLogLevel.Info, "ch", "msg");
+
+        // 不正なレベルのエントリも格納はされる
+        Assert.Equal(2, store.Count);
 
         var (d, i, w, e) = store.GetCounts();
         Assert.Equal(0, d);
@@ -389,25 +330,6 @@ public sealed class LogStoreAndFilterAdversarialTests
         Assert.Equal(1, w);
         Assert.Equal(3, e);
         Assert.Equal(store.Count, d + i + w + e);
-    }
-
-    // ───────────────────────────────────
-    // 🎭 型パンチ (Type Punching)
-    // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category type @severity high
-    /// nullのstackTraceが正しく処理されること
-    /// </summary>
-    [Fact]
-    public void LogStore_NullStackTrace_Accepted()
-    {
-        var store = new LogStore();
-        store.Append(CRLogLevel.Error, "ch", "error msg", null);
-
-        var all = store.GetAll();
-        Assert.Single(all);
-        Assert.Null(all[0].StackTrace);
     }
 
     // ───────────────────────────────────

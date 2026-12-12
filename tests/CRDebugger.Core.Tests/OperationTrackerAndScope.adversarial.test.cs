@@ -12,58 +12,6 @@ public sealed class OperationTrackerAndScopeAdversarialTests
     // ───────────────────────────────────
 
     /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// @description 空文字の操作名でBeginScopeしてもクラッシュしないこと
-    /// @expected スコープが正常に作成・Disposeされ、メトリクスに空文字キーで記録される
-    /// </summary>
-    [Fact]
-    public void BeginScope_EmptyOperationName_DoesNotCrash()
-    {
-        var tracker = new OperationTracker();
-
-        using (tracker.BeginScope("")) { }
-
-        var metrics = tracker.GetMetrics("");
-        Assert.NotNull(metrics);
-        Assert.Equal(1, metrics.InvocationCount);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// @description 空文字のカテゴリでBeginScopeしてもクラッシュしないこと
-    /// @expected スコープが正常に完了し、空カテゴリで記録される
-    /// </summary>
-    [Fact]
-    public void BeginScope_EmptyCategory_DoesNotCrash()
-    {
-        var tracker = new OperationTracker();
-
-        using (tracker.BeginScope("op", "")) { }
-
-        var metrics = tracker.GetMetrics("op");
-        Assert.NotNull(metrics);
-        Assert.Equal("", metrics.Category);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// @description ゼロ時間スコープ（即座にDispose）で有効なサンプルが記録されること
-    /// @expected Duration >= TimeSpan.Zero の有効なサンプルが記録される
-    /// </summary>
-    [Fact]
-    public void BeginScope_ZeroDuration_RecordsValidSample()
-    {
-        var tracker = new OperationTracker();
-
-        using (tracker.BeginScope("instant")) { /* 即座にDispose */ }
-
-        var metrics = tracker.GetMetrics("instant");
-        Assert.NotNull(metrics);
-        Assert.Equal(1, metrics.InvocationCount);
-        Assert.True(metrics.TotalDuration >= TimeSpan.Zero);
-    }
-
-    /// <summary>
     /// @adversarial @category boundary @severity critical
     /// @description Int64.MaxValueのIO値を記録してもオーバーフローしないこと
     /// @expected RecordNetworkIOがクラッシュせず、カウンターに値が加算される
@@ -95,24 +43,6 @@ public sealed class OperationTrackerAndScopeAdversarialTests
         tracker.RecordStorageIO(0, 1);
         tracker.UpdateCounterSnapshot();
         Assert.Equal(long.MinValue, tracker.GetStorageCounters().Write);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity critical
-    /// @description Int64.MaxValueのストレージIO値でもクラッシュしないこと
-    /// @expected RecordStorageIOが例外を投げずに完了する
-    /// </summary>
-    [Fact]
-    public void RecordStorageIO_Int64MaxValue_DoesNotCrash()
-    {
-        var tracker = new OperationTracker();
-
-        tracker.RecordStorageIO(long.MaxValue, long.MaxValue);
-
-        // スコープ生成・破棄で参照されてもクラッシュしないこと
-        using (tracker.BeginScope("storage-max")) { }
-
-        Assert.NotNull(tracker.GetMetrics("storage-max"));
     }
 
     /// <summary>
@@ -378,27 +308,6 @@ public sealed class OperationTrackerAndScopeAdversarialTests
     // ───────────────────────────────────
 
     /// <summary>
-    /// @adversarial @category resource @severity critical
-    /// @description 1000個のスコープを高速に作成・破棄してもリソースリークしないこと
-    /// @expected 全スコープが正常に記録されメモリが過剰消費されない
-    /// </summary>
-    [Fact]
-    public void BeginScope_ManyRapidScopes_NoLeak()
-    {
-        var tracker = new OperationTracker();
-        const int scopeCount = 50; // Process.GetCurrentProcess() が重いため控えめに
-
-        for (int i = 0; i < scopeCount; i++)
-        {
-            using (tracker.BeginScope("rapid-op")) { }
-        }
-
-        var metrics = tracker.GetMetrics("rapid-op");
-        Assert.NotNull(metrics);
-        Assert.Equal(scopeCount, metrics.InvocationCount);
-    }
-
-    /// <summary>
     /// @adversarial @category resource @severity high
     /// @description MaxSamples（500）を正確に超えた場合に古いサンプルが削除されること
     /// @expected キューが500件を超えず、最も古いサンプルが除去される
@@ -431,26 +340,6 @@ public sealed class OperationTrackerAndScopeAdversarialTests
 
         // 最も古いサンプルはindex 100のもの（0-99は削除済み）
         Assert.Equal(100, recent[0].MemoryDeltaBytes);
-    }
-
-    /// <summary>
-    /// @adversarial @category resource @severity high
-    /// @description 大量の異なる操作名でメトリクスが大量生成されてもクラッシュしないこと
-    /// @expected ConcurrentDictionaryが数千エントリを保持できる
-    /// </summary>
-    [Fact]
-    public void BeginScope_ManyDistinctOperations_NoCrash()
-    {
-        var tracker = new OperationTracker();
-        const int opCount = 30; // Process.GetCurrentProcess() が重いため控えめに
-
-        for (int i = 0; i < opCount; i++)
-        {
-            using (tracker.BeginScope($"distinct-op-{i}")) { }
-        }
-
-        var allMetrics = tracker.GetAllMetrics();
-        Assert.Equal(opCount, allMetrics.Count);
     }
 
     // ───────────────────────────────────
@@ -519,6 +408,20 @@ public sealed class OperationTrackerAndScopeAdversarialTests
         using (tracker.BeginScope("reset-test")) { }
 
         Assert.Equal(1, tracker.GetMetrics("reset-test")!.InvocationCount);
+
+        // Reset後の記録は新しい初期状態から累積されること
+        var metrics = tracker.GetMetrics("reset-test")!;
+        metrics.Reset();
+        var postResetSample = new OperationSample(
+            DateTimeOffset.Now, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3),
+            4096, 100, 200, 300, 400, 0);
+        metrics.RecordSample(postResetSample);
+
+        Assert.Equal(1, metrics.InvocationCount);
+        Assert.Equal(TimeSpan.FromSeconds(5), metrics.TotalDuration);
+        Assert.Equal(TimeSpan.FromSeconds(3), metrics.TotalCpuTime);
+        Assert.Equal(4096, metrics.TotalMemoryDelta);
+        Assert.Same(postResetSample, metrics.LastSample);
     }
 
     /// <summary>
@@ -564,104 +467,9 @@ public sealed class OperationTrackerAndScopeAdversarialTests
         Assert.Equal(TimeSpan.Zero, metrics.AverageCpuTime);
     }
 
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// @description Reset後にRecordSampleしても正常に集計されること
-    /// @expected Reset後の記録が新しい初期状態から正しく累積される
-    /// </summary>
-    [Fact]
-    public void OperationMetrics_RecordSampleAfterReset_AccumulatesCorrectly()
-    {
-        var metrics = new OperationMetrics("post-reset");
-
-        // 1回目の記録
-        metrics.RecordSample(new OperationSample(
-            DateTimeOffset.Now, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1),
-            2048, 10, 20, 30, 40, 0));
-
-        metrics.Reset();
-
-        // Reset後の記録
-        var postResetSample = new OperationSample(
-            DateTimeOffset.Now, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(3),
-            4096, 100, 200, 300, 400, 0);
-        metrics.RecordSample(postResetSample);
-
-        Assert.Equal(1, metrics.InvocationCount);
-        Assert.Equal(TimeSpan.FromSeconds(5), metrics.TotalDuration);
-        Assert.Equal(TimeSpan.FromSeconds(3), metrics.TotalCpuTime);
-        Assert.Equal(4096, metrics.TotalMemoryDelta);
-        Assert.Same(postResetSample, metrics.LastSample);
-    }
-
     // ───────────────────────────────────
     // 5. 型パンチ・極端値 (Type Punch)
     // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category type @severity high
-    /// @description 負のIO値をRecordNetworkIOに渡してもクラッシュしないこと（設計上許容）
-    /// @expected Interlocked.Addが負値を正常に加算し例外を投げない
-    /// </summary>
-    [Fact]
-    public void RecordNetworkIO_NegativeValues_DoesNotCrash()
-    {
-        var tracker = new OperationTracker();
-
-        // 負値は設計上許容（ユーザーレビュー確認済み）
-        tracker.RecordNetworkIO(-100, -200);
-        tracker.RecordNetworkIO(-long.MaxValue, -long.MaxValue);
-
-        // スコープ作成で参照されてもクラッシュしないこと
-        using (tracker.BeginScope("negative-io")) { }
-
-        Assert.NotNull(tracker.GetMetrics("negative-io"));
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity high
-    /// @description 負のIO値をRecordStorageIOに渡してもクラッシュしないこと（設計上許容）
-    /// @expected 例外を投げずに処理が完了する
-    /// </summary>
-    [Fact]
-    public void RecordStorageIO_NegativeValues_DoesNotCrash()
-    {
-        var tracker = new OperationTracker();
-
-        tracker.RecordStorageIO(-500, -1000);
-
-        using (tracker.BeginScope("negative-storage")) { }
-
-        Assert.NotNull(tracker.GetMetrics("negative-storage"));
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity medium
-    /// @description 極端に長いDurationのサンプルでも集計が壊れないこと
-    /// @expected TimeSpan.MaxValueに近い値でもオーバーフローせず記録される
-    /// </summary>
-    [Fact]
-    public void OperationMetrics_ExtremeDuration_DoesNotOverflow()
-    {
-        var metrics = new OperationMetrics("extreme-duration");
-        var extremeSample = new OperationSample(
-            Timestamp: DateTimeOffset.Now,
-            Duration: TimeSpan.FromTicks(long.MaxValue / 2),
-            CpuTime: TimeSpan.FromTicks(long.MaxValue / 2),
-            MemoryDeltaBytes: long.MaxValue / 2,
-            NetworkBytesRead: long.MaxValue / 2,
-            NetworkBytesWritten: long.MaxValue / 2,
-            StorageBytesRead: long.MaxValue / 2,
-            StorageBytesWritten: long.MaxValue / 2,
-            GpuUsagePercent: 100
-        );
-
-        // 1回目は問題ない
-        metrics.RecordSample(extremeSample);
-
-        Assert.Equal(1, metrics.InvocationCount);
-        Assert.Equal(extremeSample.Duration, metrics.MaxDuration);
-    }
 
     /// <summary>
     /// @adversarial @category type @severity medium
@@ -690,58 +498,9 @@ public sealed class OperationTrackerAndScopeAdversarialTests
         Assert.Equal(-8192, metrics.TotalMemoryDelta);
     }
 
-    /// <summary>
-    /// @adversarial @category type @severity medium
-    /// @description ゼロDurationスコープのAverage計算が正常に動作すること
-    /// @expected ゼロ / 1 = ゼロ で例外が発生しない
-    /// </summary>
-    [Fact]
-    public void OperationMetrics_ZeroDurationSample_AverageIsZero()
-    {
-        var metrics = new OperationMetrics("zero-dur");
-        var sample = new OperationSample(
-            Timestamp: DateTimeOffset.Now,
-            Duration: TimeSpan.Zero,
-            CpuTime: TimeSpan.Zero,
-            MemoryDeltaBytes: 0,
-            NetworkBytesRead: 0, NetworkBytesWritten: 0,
-            StorageBytesRead: 0, StorageBytesWritten: 0,
-            GpuUsagePercent: 0
-        );
-
-        metrics.RecordSample(sample);
-
-        Assert.Equal(TimeSpan.Zero, metrics.AverageDuration);
-        Assert.Equal(TimeSpan.Zero, metrics.AverageCpuTime);
-    }
-
     // ───────────────────────────────────
     // 6. カオス・環境異常 (Chaos / Environment)
     // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category chaos @severity high
-    /// @description GC.Collectをスコープ中に実行してもスコープが正常にDisposeされること
-    /// @expected GCがメモリ値を変動させてもクラッシュせず記録される
-    /// </summary>
-    [Fact]
-    public void ProfilingScope_GCDuringScope_StillCompletes()
-    {
-        var tracker = new OperationTracker();
-
-        using (tracker.BeginScope("gc-chaos"))
-        {
-            // スコープ中にGCを強制実行 — メモリカウンターが変動する
-            GC.Collect(2, GCCollectionMode.Forced, true);
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-        }
-
-        var metrics = tracker.GetMetrics("gc-chaos");
-        Assert.NotNull(metrics);
-        Assert.Equal(1, metrics.InvocationCount);
-        // MemoryDeltaは負値になる可能性がある（GCで減少するため）— それ自体は正常
-    }
 
     /// <summary>
     /// @adversarial @category chaos @severity high

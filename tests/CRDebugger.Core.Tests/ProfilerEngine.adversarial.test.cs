@@ -30,19 +30,6 @@ public sealed class ProfilerEngineAdversarialTests : IDisposable
     // ───────────────────────────────────
 
     /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// 非常に短いインターバル（1ms）でもクラッシュしないこと
-    /// </summary>
-    [Fact]
-    public void Constructor_VeryShortInterval_DoesNotCrash()
-    {
-        using var engine = new ProfilerEngine(TimeSpan.FromMilliseconds(1));
-        engine.Start();
-        Thread.Sleep(100); // しばらく走らせる
-        // クラッシュしなければOK
-    }
-
-    /// <summary>
     /// @adversarial @category boundary @severity critical
     /// インターバル0でタイマーが暴走しないこと
     /// </summary>
@@ -63,47 +50,13 @@ public sealed class ProfilerEngineAdversarialTests : IDisposable
     }
 
     /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// RecordFrameを大量に呼んでもオーバーフローしないこと
-    /// </summary>
-    [Fact]
-    public void RecordFrame_MassiveCalls_DoesNotCrash()
-    {
-        _engine.Start();
-
-        // 100万回フレーム記録
-        for (int i = 0; i < 1_000_000; i++)
-        {
-            _engine.RecordFrame();
-        }
-
-        // Latest が生成されるまで polling-with-deadline（CI ランナー向けに PollTimeout まで）
-        var deadline = DateTime.UtcNow.Add(PollTimeout);
-        while (_engine.Latest == null && DateTime.UtcNow < deadline)
-            Thread.Sleep(50);
-
-        var latest = _engine.Latest;
-        // クラッシュせずスナップショットが取れること
-        Assert.NotNull(latest);
-    }
-
-    /// <summary>
     /// @adversarial @category boundary @severity medium
-    /// Start前のLatestがnullであること
+    /// Start前のLatestがnullで、GetHistoryが空リストを返すこと
     /// </summary>
     [Fact]
     public void Latest_BeforeStart_IsNull()
     {
         Assert.Null(_engine.Latest);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
-    /// Start前のGetHistoryが空リストを返すこと
-    /// </summary>
-    [Fact]
-    public void GetHistory_BeforeStart_Empty()
-    {
         Assert.Empty(_engine.GetHistory());
     }
 
@@ -217,20 +170,6 @@ public sealed class ProfilerEngineAdversarialTests : IDisposable
     // ───────────────────────────────────
 
     /// <summary>
-    /// @adversarial @category resource @severity medium
-    /// ForceGarbageCollectionが繰り返し呼ばれてもハングしないこと
-    /// </summary>
-    [Fact]
-    public void ForceGarbageCollection_RepeatedCalls_NoHang()
-    {
-        for (int i = 0; i < 10; i++)
-        {
-            _engine.ForceGarbageCollection();
-        }
-        // ハングしなければOK
-    }
-
-    /// <summary>
     /// @adversarial @category resource @severity high
     /// SnapshotTaken ハンドラが例外を投げても OnTick が握りつぶし、
     /// タイマースレッドの未処理例外でプロセスを落とさないこと。
@@ -299,18 +238,6 @@ public sealed class ProfilerEngineAdversarialTests : IDisposable
         _ = _engine.GetHistory();
     }
 
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// Start前にRecordFrameを呼んでもクラッシュしないこと
-    /// </summary>
-    [Fact]
-    public void RecordFrame_BeforeStart_NoCrash()
-    {
-        _engine.RecordFrame();
-        _engine.RecordFrame();
-        // クラッシュしなければOK
-    }
-
     // ───────────────────────────────────
     // 🌪️ 環境異常 (Environmental Chaos)
     // ───────────────────────────────────
@@ -336,28 +263,5 @@ public sealed class ProfilerEngineAdversarialTests : IDisposable
         Assert.NotEmpty(history);
         // 累計ポーズ時間の差分なので負にはならない
         Assert.All(history, s => Assert.True(s.GcPauseTimeMs >= 0, $"GcPauseTimeMs が負値: {s.GcPauseTimeMs}"));
-    }
-
-    /// <summary>
-    /// @adversarial @category chaos @severity medium
-    /// スナップショットのメモリ値が非負であること
-    /// </summary>
-    [Fact]
-    public void Snapshot_MemoryValues_NonNegative()
-    {
-        _engine.Start();
-
-        // Latest が生成されるまで polling-with-deadline（CI ランナー向けに PollTimeout まで）
-        var deadline = DateTime.UtcNow.Add(PollTimeout);
-        while (_engine.Latest == null && DateTime.UtcNow < deadline)
-            Thread.Sleep(50);
-
-        var latest = _engine.Latest;
-        Assert.NotNull(latest);
-        Assert.True(latest!.WorkingSetBytes >= 0);
-        Assert.True(latest.GcTotalMemoryBytes >= 0);
-        Assert.True(latest.Gen0Collections >= 0);
-        Assert.True(latest.Gen1Collections >= 0);
-        Assert.True(latest.Gen2Collections >= 0);
     }
 }

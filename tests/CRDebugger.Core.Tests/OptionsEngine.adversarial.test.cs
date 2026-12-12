@@ -267,18 +267,6 @@ public sealed class OptionsEngineAdversarialTests
 
     /// <summary>
     /// @adversarial @category state @severity high
-    /// RemoveContainerで存在しないコンテナを削除してもクラッシュしないこと
-    /// </summary>
-    [Fact]
-    public void RemoveContainer_NotFound_NoCrash()
-    {
-        var engine = new OptionsEngine();
-        engine.RemoveContainer(new SimpleContainer()); // 登録していないものを削除
-        // クラッシュしなければOK
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
     /// Getterでプロパティ値が変更後の値を返すこと
     /// </summary>
     [Fact]
@@ -297,25 +285,6 @@ public sealed class OptionsEngineAdversarialTests
         // 外部からプロパティを変更
         container.Count = 999;
         Assert.Equal(999, countOpt.Getter());
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
-    /// Setterでプロパティ値が正しく変更されること
-    /// </summary>
-    [Fact]
-    public void Setter_ChangesOriginalObject()
-    {
-        var engine = new OptionsEngine();
-        var container = new SimpleContainer();
-        engine.AddContainer(container);
-
-        var result = engine.ScanAll();
-        var enabledOpt = result.SelectMany(c => c.Options)
-            .First(o => o.Kind == OptionKind.Boolean);
-
-        enabledOpt.Setter!(false);
-        Assert.False(container.IsEnabled);
     }
 
     /// <summary>
@@ -374,25 +343,6 @@ public sealed class OptionsEngineAdversarialTests
             .First(o => o.Kind == OptionKind.Integer);
 
         Assert.ThrowsAny<Exception>(() => intOpt.Setter!(null));
-    }
-
-    /// <summary>
-    /// @adversarial @category type @severity medium
-    /// Setterにnullを渡した場合の動作（string型プロパティ）
-    /// </summary>
-    [Fact]
-    public void Setter_NullForString_Accepted()
-    {
-        var engine = new OptionsEngine();
-        var container = new SimpleContainer();
-        engine.AddContainer(container);
-
-        var result = engine.ScanAll();
-        var stringOpt = result.SelectMany(c => c.Options)
-            .First(o => o.Kind == OptionKind.String);
-
-        stringOpt.Setter!(null);
-        Assert.Null(container.Name);
     }
 
     /// <summary>

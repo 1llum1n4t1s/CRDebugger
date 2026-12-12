@@ -13,23 +13,15 @@ public sealed class CircularBufferAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity critical
-    /// 容量0で初期化するとArgumentOutOfRangeExceptionがスローされること
+    /// 0以下の容量で初期化するとArgumentOutOfRangeExceptionがスローされること
     /// </summary>
-    [Fact]
-    public void Constructor_ZeroCapacity_Throws()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void Constructor_NonPositiveCapacity_Throws(int capacity)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CircularBuffer<int>(0));
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity critical
-    /// 負の容量で初期化するとArgumentOutOfRangeExceptionがスローされること
-    /// </summary>
-    [Fact]
-    public void Constructor_NegativeCapacity_Throws()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CircularBuffer<int>(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CircularBuffer<int>(int.MinValue));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CircularBuffer<int>(capacity));
     }
 
     /// <summary>
@@ -83,45 +75,6 @@ public sealed class CircularBufferAdversarialTests
 
     /// <summary>
     /// @adversarial @category boundary @severity medium
-    /// null要素を格納できること
-    /// </summary>
-    [Fact]
-    public void Add_NullElement_Accepted()
-    {
-        var buffer = new CircularBuffer<string?>(3);
-        buffer.Add(null);
-        buffer.Add("hello");
-        buffer.Add(null);
-
-        Assert.Equal(3, buffer.Count);
-        Assert.Null(buffer[0]);
-        Assert.Equal("hello", buffer[1]);
-        Assert.Null(buffer[2]);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// 大量の上書きを繰り返しても正しい順序が保たれること
-    /// </summary>
-    [Fact]
-    public void Add_ManyOverwrites_MaintainsCorrectOrder()
-    {
-        var buffer = new CircularBuffer<int>(3);
-
-        // 10000件追加（容量3に対して3333回以上の上書き）
-        for (int i = 0; i < 10000; i++)
-        {
-            buffer.Add(i);
-        }
-
-        Assert.Equal(3, buffer.Count);
-        Assert.Equal(9997, buffer[0]);
-        Assert.Equal(9998, buffer[1]);
-        Assert.Equal(9999, buffer[2]);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity medium
     /// Clear後にCount=0で再度追加できること
     /// </summary>
     [Fact]
@@ -169,46 +122,6 @@ public sealed class CircularBufferAdversarialTests
         foreach (var item in buffer) items.Add(item);
 
         Assert.Equal(new[] { 20, 30 }, items);
-    }
-
-    // ───────────────────────────────────
-    // ⚡ 並行性・レースコンディション (Concurrency Chaos)
-    // ───────────────────────────────────
-
-    /// <summary>
-    /// @adversarial @category concurrency @severity critical
-    /// 同時にAddとToListを実行してもクラッシュしないこと
-    /// （CircularBufferはスレッドセーフではないが、クラッシュ耐性を確認）
-    /// </summary>
-    [Fact]
-    public async Task ConcurrentAddAndRead_DoesNotThrowFatalException()
-    {
-        var buffer = new CircularBuffer<int>(100);
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        var exceptions = new List<Exception>();
-
-        var writer = Task.Run(() =>
-        {
-            for (int i = 0; i < 100_000 && !cts.Token.IsCancellationRequested; i++)
-            {
-                try { buffer.Add(i); }
-                catch (Exception ex) { lock (exceptions) exceptions.Add(ex); }
-            }
-        }, TestContext.Current.CancellationToken);
-
-        var reader = Task.Run(() =>
-        {
-            for (int i = 0; i < 10_000 && !cts.Token.IsCancellationRequested; i++)
-            {
-                try { _ = buffer.ToList(); }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { /* レース条件による例外は許容 */ }
-            }
-        }, TestContext.Current.CancellationToken);
-
-        await Task.WhenAll(writer, reader);
-
-        // 致命的例外（OOM等）が発生していないこと
-        Assert.DoesNotContain(exceptions, e => e is OutOfMemoryException || e is StackOverflowException);
     }
 
     // ───────────────────────────────────

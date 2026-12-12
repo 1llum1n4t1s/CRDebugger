@@ -18,48 +18,6 @@ public sealed class BugReporterAndSystemInfoAdversarialTests
 
     // ── 🗡️ 境界値 ──
 
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// 空文字列のメッセージ/メールでレポートが作成できること
-    /// </summary>
-    [Fact]
-    public async Task BugReport_EmptyStrings_Accepted()
-    {
-        var store = new LogStore();
-        var sysInfo = new SystemInfoCollector();
-        var mockSender = new Mock<IBugReportSender>();
-        mockSender.Setup(s => s.SendAsync(It.IsAny<BugReport>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var engine = new BugReportEngine(store, sysInfo, mockSender.Object);
-        var report = await engine.CreateAndSendAsync("", "", cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.NotNull(report);
-        Assert.Equal("", report.UserMessage);
-        Assert.Equal("", report.UserEmail);
-    }
-
-    /// <summary>
-    /// @adversarial @category boundary @severity high
-    /// スクリーンショットがnullを返す場合
-    /// </summary>
-    [Fact]
-    public async Task BugReport_ScreenshotReturnsNull_Works()
-    {
-        var store = new LogStore();
-        var sysInfo = new SystemInfoCollector();
-        var mockSender = new Mock<IBugReportSender>();
-        mockSender.Setup(s => s.SendAsync(It.IsAny<BugReport>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var engine = new BugReportEngine(store, sysInfo, mockSender.Object);
-        var report = await engine.CreateAndSendAsync("bug!", "a@b.c",
-            screenshotCapture: () => Task.FromResult<byte[]?>(null),
-            cancellationToken: TestContext.Current.CancellationToken);
-
-        Assert.Null(report.Screenshot);
-    }
-
     // ── ⚡ 並行性 ──
 
     /// <summary>
@@ -150,6 +108,12 @@ public sealed class BugReporterAndSystemInfoAdversarialTests
         Assert.NotNull(capturedReport);
         Assert.Null(capturedReport!.Screenshot);
         mockSender.Verify(s => s.SendAsync(It.IsAny<BugReport>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        // スクショ取得が null を返す場合も Screenshot は null になる
+        var nullReport = await engine.CreateAndSendAsync("bug!", "a@b.c",
+            screenshotCapture: () => Task.FromResult<byte[]?>(null),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Null(nullReport.Screenshot);
     }
 
     // ── 🔀 状態遷移 ──
@@ -254,21 +218,6 @@ public sealed class BugReporterAndSystemInfoAdversarialTests
 
     /// <summary>
     /// @adversarial @category state @severity high
-    /// SetThemeで同じテーマを設定してもイベントが発火すること
-    /// </summary>
-    [Fact]
-    public void ThemeManager_SetSameTheme_FiresEvent()
-    {
-        var manager = new ThemeManager(CRTheme.Dark);
-        int fireCount = 0;
-        manager.ThemeChanged += (_, _) => fireCount++;
-
-        manager.SetTheme(CRTheme.Dark); // 同じテーマ
-        Assert.Equal(1, fireCount);
-    }
-
-    /// <summary>
-    /// @adversarial @category state @severity high
     /// SystemテーマでNotifySystemThemeChangedが呼ばれたらイベントが発火すること
     /// </summary>
     [Fact]
@@ -284,20 +233,13 @@ public sealed class BugReporterAndSystemInfoAdversarialTests
 
         manager.NotifySystemThemeChanged(false); // ライトモードに変更
         Assert.Equal(ThemeColors.Light, lastColors);
-    }
 
-    /// <summary>
-    /// @adversarial @category state @severity medium
-    /// Light/DarkテーマではNotifySystemThemeChangedが無視されること
-    /// </summary>
-    [Fact]
-    public void ThemeManager_NonSystemTheme_NotifyIgnored()
-    {
-        var manager = new ThemeManager(CRTheme.Light);
+        // Light/Dark テーマでは通知が無視されること
+        var fixedManager = new ThemeManager(CRTheme.Light);
         int fireCount = 0;
-        manager.ThemeChanged += (_, _) => fireCount++;
+        fixedManager.ThemeChanged += (_, _) => fireCount++;
 
-        manager.NotifySystemThemeChanged(true); // Lightテーマなので無視
+        fixedManager.NotifySystemThemeChanged(true);
         Assert.Equal(0, fireCount);
     }
 
