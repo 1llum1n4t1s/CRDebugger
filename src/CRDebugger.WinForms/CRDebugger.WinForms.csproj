@@ -4,7 +4,6 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>12</LangVersion>
     <RootNamespace>CRDebugger.WinForms</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>CRDebugger.WinForms</PackageId>
@@ -17,8 +16,5 @@
   <ItemGroup>
     <!-- Coreのソースファイルを直接コンパイル（NuGet依存なし） -->
     <Compile Include="..\CRDebugger.Core\**\*.cs" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" Exclude="..\CRDebugger.Core\obj\**;..\CRDebugger.Core\bin\**" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.403" PrivateAssets="all" />
   </ItemGroup>
 </Project>
