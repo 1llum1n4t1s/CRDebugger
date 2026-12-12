@@ -46,20 +46,9 @@ public sealed class DynamicOptionContainer
     public DynamicOptionContainer AddBool(string name, Func<bool> getter, Action<bool> setter,
         int sortOrder = 0, string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.Boolean,
-            ValueType = typeof(bool),
-            Getter = () => getter(),
-            // null → false にフォールバック（UI が null を送ることがあるため）
-            Setter = v => setter((bool)(v ?? false)),
-            Description = description,
-        });
-        return this;
+        // null → false にフォールバック（UI が null を送ることがあるため）
+        return AddOption(name, OptionKind.Boolean, getter, v => setter((bool)(v ?? false)),
+            null, null, 0, sortOrder, description);
     }
 
     /// <summary>
@@ -79,20 +68,8 @@ public sealed class DynamicOptionContainer
         double? min = null, double? max = null, double step = 1, int sortOrder = 0,
         string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.Integer,
-            ValueType = typeof(int),
-            Getter = () => getter(),
-            Setter = v => setter(Convert.ToInt32(v)),
-            Range = min.HasValue && max.HasValue ? new CRRangeAttribute(min.Value, max.Value) { Step = step } : null,
-            Description = description,
-        });
-        return this;
+        return AddOption(name, OptionKind.Integer, getter, v => setter(Convert.ToInt32(v)),
+            min, max, step, sortOrder, description);
     }
 
     /// <summary>
@@ -112,20 +89,8 @@ public sealed class DynamicOptionContainer
         double? min = null, double? max = null, double step = 0.1, int sortOrder = 0,
         string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.Float,
-            ValueType = typeof(float),
-            Getter = () => getter(),
-            Setter = v => setter(Convert.ToSingle(v)),
-            Range = min.HasValue && max.HasValue ? new CRRangeAttribute(min.Value, max.Value) { Step = step } : null,
-            Description = description,
-        });
-        return this;
+        return AddOption(name, OptionKind.Float, getter, v => setter(Convert.ToSingle(v)),
+            min, max, step, sortOrder, description);
     }
 
     /// <summary>
@@ -146,20 +111,8 @@ public sealed class DynamicOptionContainer
         double? min = null, double? max = null, double step = 1, int sortOrder = 0,
         string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.Integer,
-            ValueType = typeof(long),
-            Getter = () => getter(),
-            Setter = v => setter(Convert.ToInt64(v)),
-            Range = min.HasValue && max.HasValue ? new CRRangeAttribute(min.Value, max.Value) { Step = step } : null,
-            Description = description,
-        });
-        return this;
+        return AddOption(name, OptionKind.Integer, getter, v => setter(Convert.ToInt64(v)),
+            min, max, step, sortOrder, description);
     }
 
     /// <summary>
@@ -180,20 +133,8 @@ public sealed class DynamicOptionContainer
         double? min = null, double? max = null, double step = 0.1, int sortOrder = 0,
         string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.Float,
-            ValueType = typeof(double),
-            Getter = () => getter(),
-            Setter = v => setter(Convert.ToDouble(v)),
-            Range = min.HasValue && max.HasValue ? new CRRangeAttribute(min.Value, max.Value) { Step = step } : null,
-            Description = description,
-        });
-        return this;
+        return AddOption(name, OptionKind.Float, getter, v => setter(Convert.ToDouble(v)),
+            min, max, step, sortOrder, description);
     }
 
     /// <summary>
@@ -209,19 +150,8 @@ public sealed class DynamicOptionContainer
     public DynamicOptionContainer AddString(string name, Func<string?> getter, Action<string?> setter,
         int sortOrder = 0, string? description = null)
     {
-        _options.Add(new OptionDescriptor
-        {
-            Id = $"Dynamic.{_category}.{name}",
-            DisplayName = name,
-            Category = _category,
-            SortOrder = sortOrder,
-            Kind = OptionKind.String,
-            ValueType = typeof(string),
-            Getter = () => getter(),
-            Setter = v => setter(v?.ToString()),
-            Description = description,
-        });
-        return this;
+        return AddOption(name, OptionKind.String, getter, v => setter(v?.ToString()),
+            null, null, 0, sortOrder, description);
     }
 
     /// <summary>
@@ -238,16 +168,39 @@ public sealed class DynamicOptionContainer
     public DynamicOptionContainer AddColor(string name, Func<string?> getter, Action<string?> setter,
         int sortOrder = 0, string? description = null)
     {
+        return AddOption(name, OptionKind.Color, getter, v => setter(v?.ToString()),
+            null, null, 0, sortOrder, description);
+    }
+
+    /// <summary>
+    /// 型付き getter/setter から <see cref="OptionDescriptor"/> を生成して登録する共通処理。
+    /// min / max が両方指定された場合だけ範囲制約（<see cref="CRRangeAttribute"/>）を設定する。
+    /// </summary>
+    /// <typeparam name="T">オプション値の型（<see cref="OptionDescriptor.ValueType"/> になる）</typeparam>
+    /// <param name="name">オプション名（UI に表示される名前）</param>
+    /// <param name="kind">UI コントロールの種類</param>
+    /// <param name="getter">現在値を取得するデリゲート</param>
+    /// <param name="setter">UI からの <c>object?</c> を型変換して設定するデリゲート</param>
+    /// <param name="min">数値入力の最小値（max と両方指定で範囲制約が有効になる）</param>
+    /// <param name="max">数値入力の最大値（min と両方指定で範囲制約が有効になる）</param>
+    /// <param name="step">数値入力のステップ値</param>
+    /// <param name="sortOrder">カテゴリ内の表示順</param>
+    /// <param name="description">UI に表示する説明テキスト</param>
+    /// <returns>メソッドチェーン用に自身を返す</returns>
+    private DynamicOptionContainer AddOption<T>(string name, OptionKind kind, Func<T> getter,
+        Action<object?> setter, double? min, double? max, double step, int sortOrder, string? description)
+    {
         _options.Add(new OptionDescriptor
         {
             Id = $"Dynamic.{_category}.{name}",
             DisplayName = name,
             Category = _category,
             SortOrder = sortOrder,
-            Kind = OptionKind.Color,
-            ValueType = typeof(string),
+            Kind = kind,
+            ValueType = typeof(T),
             Getter = () => getter(),
-            Setter = v => setter(v?.ToString()),
+            Setter = setter,
+            Range = min.HasValue && max.HasValue ? new CRRangeAttribute(min.Value, max.Value) { Step = step } : null,
             Description = description,
         });
         return this;

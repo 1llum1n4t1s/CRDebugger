@@ -271,11 +271,15 @@ public sealed class ConsoleViewModel : ViewModelBase
                     }
 
                     // RefreshFilter のスナップショットとキューが重なっても同じ Id を二重追加しない
-                    var displayedIds = _displayEntries.Select(entry => entry.Id).ToHashSet();
-                    foreach (var entry in adds)
+                    // 追加が無い（重複折りたたみの更新だけの）フラッシュでは Id 集合を作らない
+                    if (adds.Count > 0)
                     {
-                        if (_cachedFilter.Matches(entry) && displayedIds.Add(entry.Id))
-                            _displayEntries.Add(entry);
+                        var displayedIds = _displayEntries.Select(entry => entry.Id).ToHashSet();
+                        foreach (var entry in adds)
+                        {
+                            if (_cachedFilter.Matches(entry) && displayedIds.Add(entry.Id))
+                                _displayEntries.Add(entry);
+                        }
                     }
 
                     // 更新分は DisplayEntries 内の同一 Id を置換
@@ -294,11 +298,7 @@ public sealed class ConsoleViewModel : ViewModelBase
                     TrimDisplayEntries();
 
                     // 循環バッファの追い出しを含むストアの正確な件数へ同期する
-                    var counts = _logStore.GetCounts();
-                    DebugCount = counts.Debug;
-                    InfoCount = counts.Info;
-                    WarningCount = counts.Warning;
-                    ErrorCount = counts.Error;
+                    SyncCounts();
                 }
                 catch (Exception)
                 {
@@ -357,12 +357,21 @@ public sealed class ConsoleViewModel : ViewModelBase
         DisplayEntries = new ObservableCollection<LogEntry>(entries);
 
         // レベル別カウントをストアの最新値に同期
+        SyncCounts();
+        System.Threading.Interlocked.Exchange(ref _rebuildPending, 0);
+    }
+
+    /// <summary>
+    /// レベル別カウントを <see cref="LogStore"/> の現在値へ同期する。
+    /// UI スレッド上から呼ぶこと。
+    /// </summary>
+    private void SyncCounts()
+    {
         var counts = _logStore.GetCounts();
         DebugCount = counts.Debug;
         InfoCount = counts.Info;
         WarningCount = counts.Warning;
         ErrorCount = counts.Error;
-        System.Threading.Interlocked.Exchange(ref _rebuildPending, 0);
     }
 
     /// <summary>
@@ -386,22 +395,6 @@ public sealed class ConsoleViewModel : ViewModelBase
         ErrorCount = 0;
         // 選択状態も解除
         SelectedEntry = null;
-    }
-
-    /// <summary>
-    /// 指定レベルのカウントを指定デルタ値だけ増減させるヘルパー
-    /// </summary>
-    /// <param name="level">更新対象のログレベル</param>
-    /// <param name="delta">増減量（通常は +1 または -1）</param>
-    private void UpdateCount(CRLogLevel level, int delta)
-    {
-        switch (level)
-        {
-            case CRLogLevel.Debug:   DebugCount   += delta; break;
-            case CRLogLevel.Info:    InfoCount    += delta; break;
-            case CRLogLevel.Warning: WarningCount += delta; break;
-            case CRLogLevel.Error:   ErrorCount   += delta; break;
-        }
     }
 
     /// <summary>

@@ -137,63 +137,60 @@ public static class CRDebugger
 
     /// <summary>Infoレベルでログを記録する</summary>
     /// <param name="message">ログメッセージ</param>
-    public static void Log(string message) =>
-        Execute(() =>
-        {
-            var ctx = GetContext();
-            ctx.LogStore.Append(CRLogLevel.Info, "App", message);
-        });
+    public static void Log(string message)
+    {
+        // ログは高頻度に呼ばれるため、Execute へクロージャを渡さず無効化判定をその場で行う。
+        if (_disabled) return;
+        GetContext().LogStore.Append(CRLogLevel.Info, "App", message);
+    }
 
     /// <summary>指定レベルでログを記録する</summary>
     /// <param name="message">ログメッセージ</param>
     /// <param name="level">ログレベル</param>
-    public static void Log(string message, CRLogLevel level) =>
-        Execute(() =>
-        {
-            var ctx = GetContext();
-            ctx.LogStore.Append(level, "App", message);
-        });
+    public static void Log(string message, CRLogLevel level)
+    {
+        if (_disabled) return;
+        GetContext().LogStore.Append(level, "App", message);
+    }
 
     /// <summary>Warningレベルでログを記録する</summary>
     /// <param name="message">ログメッセージ</param>
-    public static void LogWarning(string message) =>
-        Execute(() =>
-        {
-            var ctx = GetContext();
-            ctx.LogStore.Append(CRLogLevel.Warning, "App", message);
-        });
+    public static void LogWarning(string message)
+    {
+        if (_disabled) return;
+        GetContext().LogStore.Append(CRLogLevel.Warning, "App", message);
+    }
 
     /// <summary>Errorレベルでログを記録する</summary>
     /// <param name="message">ログメッセージ</param>
     /// <param name="ex">関連する例外（省略可）</param>
-    public static void LogError(string message, Exception? ex = null) =>
-        Execute(() =>
-        {
-            var ctx = GetContext();
-            // ToString() で例外型・メッセージ・InnerException 連鎖・各スタックをまとめて保持する。
-            ctx.LogStore.Append(CRLogLevel.Error, "App", message, ex?.ToString());
-        });
+    public static void LogError(string message, Exception? ex = null)
+    {
+        if (_disabled) return;
+        // ToString() で例外型・メッセージ・InnerException 連鎖・各スタックをまとめて保持する。
+        GetContext().LogStore.Append(CRLogLevel.Error, "App", message, ex?.ToString());
+    }
 
     /// <summary>リッチテキスト付きログを記録する</summary>
     /// <param name="message">プレーンテキストメッセージ</param>
     /// <param name="richSpans">リッチテキストスパンのリスト</param>
     /// <param name="level">ログレベル（デフォルト: Info）</param>
-    public static void LogRich(string message, IReadOnlyList<RichTextSpan> richSpans, CRLogLevel level = CRLogLevel.Info) =>
-        Execute(() => GetContext().LogStore.Append(level, "App", message, richSpans: richSpans));
+    public static void LogRich(string message, IReadOnlyList<RichTextSpan> richSpans, CRLogLevel level = CRLogLevel.Info)
+    {
+        if (_disabled) return;
+        GetContext().LogStore.Append(level, "App", message, richSpans: richSpans);
+    }
 
     /// <summary>リッチテキスト付きログをビルダーAPIで記録する</summary>
     /// <param name="level">ログレベル</param>
     /// <param name="builder">リッチテキストを構築するデリゲート</param>
     public static void LogRich(CRLogLevel level, Action<RichTextBuilder> builder)
     {
-        Execute(() =>
-        {
-            var b = new RichTextBuilder();
-            builder(b); // 呼び出し元がビルダーにスパンを追加する
-            var spans = b.Build(); // スパンのリストを確定させる
-            var message = string.Concat(spans.Select(s => s.Text));
-            GetContext().LogStore.Append(level, "App", message, richSpans: spans);
-        });
+        if (_disabled) return;
+
+        var b = new RichTextBuilder();
+        builder(b); // 呼び出し元がビルダーにスパンを追加する
+        AppendRich(level, b.Build()); // スパンのリストを確定させて記録する
     }
 
     /// <summary>マークアップ付きログを記録する（例: "&lt;b&gt;太字&lt;/b&gt; &lt;color=#FF0000&gt;赤&lt;/color&gt;"）</summary>
@@ -201,12 +198,21 @@ public static class CRDebugger
     /// <param name="level">ログレベル（デフォルト: Info）</param>
     public static void LogMarkup(string markup, CRLogLevel level = CRLogLevel.Info)
     {
-        Execute(() =>
-        {
-            var spans = RichTextParser.Parse(markup);
-            var message = string.Concat(spans.Select(s => s.Text));
-            GetContext().LogStore.Append(level, "App", message, richSpans: spans);
-        });
+        if (_disabled) return;
+
+        AppendRich(level, RichTextParser.Parse(markup));
+    }
+
+    /// <summary>
+    /// スパン列の本文を連結し、リッチテキスト付きログとして記録する。
+    /// <see cref="LogRich(CRLogLevel, Action{RichTextBuilder})"/> と <see cref="LogMarkup"/> の共通処理。
+    /// </summary>
+    /// <param name="level">ログレベル</param>
+    /// <param name="spans">記録するリッチテキストスパン</param>
+    private static void AppendRich(CRLogLevel level, IReadOnlyList<RichTextSpan> spans)
+    {
+        var message = string.Concat(spans.Select(s => s.Text));
+        GetContext().LogStore.Append(level, "App", message, richSpans: spans);
     }
 
     // ── Microsoft.Extensions.Logging 統合 ──

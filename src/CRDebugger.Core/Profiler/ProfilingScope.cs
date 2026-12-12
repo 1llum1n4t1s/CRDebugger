@@ -118,9 +118,9 @@ public sealed class ProfilingScope : IDisposable
     {
         try
         {
-            // Process オブジェクトは使用後に確実に解放する
-            using var process = Process.GetCurrentProcess();
-            return process.TotalProcessorTime;
+            // Environment.CpuUsage は Process.TotalProcessorTime と同じ値（ユーザー＋カーネル時間）を、
+            // Process オブジェクトの生成なしで返す
+            return Environment.CpuUsage.TotalTime;
         }
         catch
         {
