@@ -12,11 +12,9 @@ Unity の [SRDebugger](https://www.stompyrobot.uk/tools/srdebugger/) にイン�
 - **System** - OS、CPU、メモリ、.NET ランタイム、プロセス情報を一覧表示
 - **Console** - リアルタイムログ表示（Debug/Info/Warning/Error フィルタ、テキスト検索、スタックトレース、重複ログ折りたたみ、リッチテキスト対応）
 - **Options** - リフレクション+アトリビュートによるプロパティの自動 UI 生成 + 動的オプションコンテナ
-  - 検索バー（カテゴリ名・オプション名・アクションラベルで横断検索）※Avalonia 版のみ
-  - カテゴリ折りたたみ（クリックで展開/折りたたみ、状態を保持）※Avalonia 版のみ
-  - 非同期アクションボタン（`Task` 戻り値対応。実行中スピナー＋成功/失敗フィードバックは Avalonia 版のみ）
-  - `[CRDescription]` 属性（オプション/アクションに説明テキストを表示。WPF 版はツールチップ表示）
-  - `[CRColor]` 属性（カラースウォッチ＋HEX入力のカラーピッカー）
+  - 横断検索バーとカテゴリ折りたたみ（Avalonia 版のみ）
+  - 非同期アクションボタン（`Task` 戻り値対応。実行中スピナーと成否表示は Avalonia 版のみ）
+  - 説明テキスト（WPF 版はツールチップ）とカラーピッカー
 - **Profiler** - メモリ使用量、GC 統計（Gen0/1/2）、FPS 計測、ロジック単位プロファイリング（CPU/メモリ/処理時間/ネットワーク/ストレージ/GPU）
 - **Bug Reporter** - スクリーンショット付きバグレポート送信
 - **キーボードショートカット** - F1〜F5 でタブ切替、Esc で閉じる（カスタマイズ可能）
@@ -98,16 +96,8 @@ CRDebuggerWpfExtensions.Initialize(options =>
 | `OptionsStore` | UI 変更値を永続化するストア（`JsonFileOptionsStore` 等。`null` で永続化なし） | `null` |
 
 ```csharp
-// 例: デバッガー接続時だけ有効化 + Options 永続化
-var options = new CRDebuggerOptions
-{
-    IsEnabled = System.Diagnostics.Debugger.IsAttached, // デバッガー接続時だけ有効化
-    RequireOptInAttribute = true,
-    SystemInfoCollectionLevel = SystemInfoCollectionLevel.Full,
-    OptionsStore = new JsonFileOptionsStore("crdebugger-options.json"),
-};
-options.UseWpf();
-CRDebugger.Initialize(options);
+// 例: Options 永続化
+options.OptionsStore = new JsonFileOptionsStore("crdebugger-options.json");
 ```
 
 ### 3. 使用
@@ -117,16 +107,8 @@ CRDebugger.Initialize(options);
 CRDebugger.Show();
 CRDebugger.Toggle();   // 表示/非表示切替
 
-// ログ出力
-CRDebugger.Log("情報メッセージ");
-CRDebugger.LogWarning("警告メッセージ");
-CRDebugger.LogError("エラーメッセージ", exception);
-
-// リッチテキストログ
+// リッチテキストログ（他のログ API は「ログ統合」を参照）
 CRDebugger.LogMarkup("<b>太字</b> <color=#FF0000>赤文字</color>");
-
-// Microsoft.Extensions.Logging 統合
-builder.Logging.AddProvider(CRDebugger.CreateLoggerProvider());
 
 // Options タブにオブジェクトを登録
 CRDebugger.AddOptionContainer(myOptions);
@@ -158,11 +140,6 @@ public class GameOptions
     [CRColor]
     public string AccentColor { get; set; } = "#7C8FFF";
 
-    [CRCategory("Audio")]
-    [CRDisplayName("マスター音量")]
-    [CRRange(0, 100)]
-    public int MasterVolume { get; set; } = 80;
-
     [CRCategory("Debug")]
     [CRAction(Label = "テストログ出力")]
     [CRDescription("Console タブにテストログを送信して表示を確認")]
@@ -171,10 +148,7 @@ public class GameOptions
         CRDebugger.Log("テストログ！");
     }
 
-    // Task 戻り値の非同期メソッドも対応（実行中はスピナー表示）
-    [CRCategory("Debug")]
-    [CRAction(Label = "非同期テスト")]
-    [CRDescription("3秒間のダミー処理を実行してスピナー表示を確認")]
+    [CRAction(Label = "非同期テスト")] // Task 戻り値も可
     public async Task AsyncTest()
     {
         await Task.Delay(3000);
@@ -196,14 +170,10 @@ using CRDebugger.Core.Options;
 var dynamic = new DynamicOptionContainer("Runtime")
     .AddBool("Verbose Logging", () => verbose, v => verbose = v,
         description: "詳細ログを有効にする")
-    .AddInt("Max Retries", () => retries, v => retries = v, min: 0, max: 10,
-        description: "API呼び出しの最大リトライ回数")
-    .AddColor("Theme Color", () => themeColor, v => themeColor = v,
-        description: "UIのアクセントカラー (#RRGGBB)")
-    .AddAction("Clear Cache", () => cache.Clear(),
-        description: "全キャッシュデータを即時削除")
-    .AddAsyncAction("Sync Data", async () => await SyncAsync(),
-        description: "リモートサーバーとデータを同期（実行中はスピナー表示）");
+    .AddInt("Max Retries", () => retries, v => retries = v, min: 0, max: 10)
+    .AddColor("Theme Color", () => themeColor, v => themeColor = v)
+    .AddAction("Clear Cache", () => cache.Clear())
+    .AddAsyncAction("Sync Data", async () => await SyncAsync());
 
 CRDebugger.AddOptionContainer(dynamic);
 ```
@@ -264,7 +234,7 @@ var memHeavy = tracker.GetMemoryHotspots(5);    // メモリ消費TOP5
 var slowOps  = tracker.GetDurationHotspots(5);  // 処理時間TOP5
 ```
 
-ネットワーク／ストレージ量は OS のマシン全体カウンターから推測せず、`RecordNetworkIO` / `RecordStorageIO` で明示した値だけを現在の論理スコープへ集計します。並行する `Profile` / `MeasureAsync` の値は互いに混入しません。
+I/O 量は `RecordNetworkIO` / `RecordStorageIO` で明示した値だけを現在の論理スコープへ集計し、並行するスコープ間で混入しません。
 
 ## テーマ
 
@@ -276,9 +246,7 @@ CRDebugger.SetTheme(CRTheme.Light);   // ライトテーマ
 CRDebugger.SetTheme(CRTheme.Dark);    // ダークテーマ
 ```
 
-> **Avalonia 版について**: Avalonia 版はダーク配色に固定されており、`SetTheme` を呼んでも表示は変わりません。
-> Avalonia の FluentTheme は OS のアクセントカラーが背景に流入するため、
-> それを避ける目的で配色を不透明色で固定しているためです。
+> Avalonia 版は OS のアクセントカラーの流入を避けるためダーク配色に固定しており、`SetTheme` を呼んでも表示は変わりません。
 
 ## ログ統合
 
@@ -300,7 +268,7 @@ System.Diagnostics.Trace.WriteLine("traced message");  // 自動キャプチャ
 // AppDomain.UnhandledException を自動キャプチャ（設定で無効化可能）
 ```
 
-すべてのログはデバッガー画面用のメモリ内 `LogStore` だけへ記録されます。CRDebugger 自身はファイルや外部ロガーへ出力しません。ホスト側でも記録したい場合は、ホストが構成した `Microsoft.Extensions.Logging` 等へ同じ内容を明示的に出力してください。
+ログはデバッガー画面用のメモリ内 `LogStore` だけへ記録され、ファイルや外部ロガーへは出力しません。永続化が必要ならホスト側のロガーへ明示的に出力してください。
 
 ## エラーハンドリング
 
@@ -323,8 +291,7 @@ public class MyBugReportSender : IBugReportSender
 {
     public async Task<bool> SendAsync(BugReport report, CancellationToken ct)
     {
-        // HTTP POST でサーバーに送信、メール送信など
-        return true;
+        return true; // HTTP POST、メールなど
     }
 }
 
