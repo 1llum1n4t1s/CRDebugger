@@ -118,6 +118,34 @@ jobs:
       - name: Pack CRDebugger.Avalonia
         run: dotnet pack src/CRDebugger.Avalonia/CRDebugger.Avalonia.csproj -c Release --no-build -o artifacts
 
+      # 送信前に、pack した3パッケージの版と構成が今回のタグと一致することを確認する。
+      # NuGet は版番号を永久に予約するため、不一致のまま公開しない（失敗すれば以降の認証・公開は実行されない）。
+      - name: Verify packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($id in 'CRDebugger.WinForms', 'CRDebugger.Wpf', 'CRDebugger.Avalonia') {
+            $path = Join-Path artifacts "$id.$version.nupkg"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Package not found: $path" }
+            $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $path).Path)
+            try {
+              $nuspecEntry = @($zip.Entries | Where-Object { $_.FullName -like '*.nuspec' })
+              if ($nuspecEntry.Count -ne 1) { throw "$id : expected one nuspec, found $($nuspecEntry.Count)." }
+              $reader = New-Object System.IO.StreamReader($nuspecEntry[0].Open())
+              try { $nuspec = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+              $meta = $nuspec.package.metadata
+              if ($meta.id -ne $id -or $meta.version -ne $version) { throw "$id : nuspec is '$($meta.id) $($meta.version)', expected '$id $version'." }
+              $names = @($zip.Entries | ForEach-Object { $_.FullName })
+              if (-not ($names | Where-Object { $_ -match "^lib/net11\.0[^/]*/$([regex]::Escape($id))\.dll$" })) { throw "$id : missing lib/net11.0*/$id.dll." }
+              foreach ($required in 'README.md', 'icon.png') {
+                if ($names -notcontains $required) { throw "$id : missing $required." }
+              }
+              Write-Host "Package OK: $id $version"
+            } finally { $zip.Dispose() }
+          }
+
       - name: Authenticate to NuGet.org
         id: login
         shell: pwsh

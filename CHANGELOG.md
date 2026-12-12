@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.40] - 2026-12-12
+
+### 変更
+- `CRDebugger.Avalonia` の Avalonia 依存を 12.2.1 以上へ更新。アプリ側で Avalonia 12.1.x を直接参照している場合は、12.2.1 以上への更新が必要
+- ログ追加とプロファイリングのメモリ割り当てを削減（動作に変更なし）
+- WinForms の Profiler で、ホットスポット一覧の内容が変わらない間は再構築せず、選択状態を保つように変更。Options は初期化時の二重構築をなくした
+
+### 修正
+- WinForms でデバッガーを開くと例外（`RowStyle` の多重追加）になる不具合を修正
+- WinForms のデバッガー画面で、サイドバーや見出しの下に中身が隠れる、Profiler の並びが上下逆になる、Console の Clear ボタンやフィルターが重なる表示崩れを修正
+
 ## [1.0.38] - 2026-11-18
 
 ### 変更
